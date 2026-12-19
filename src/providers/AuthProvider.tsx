@@ -20,6 +20,7 @@
 import { useEffect, useState } from 'react';
 
 import { createClient } from '@/lib/supabase/client';
+import type { Session } from '@supabase/supabase-js';
 import { useAuthStore } from '@/store/auth-store';
 import type { UserRole } from '@/types/database';
 
@@ -35,42 +36,51 @@ export default function AuthProvider({
 
   useEffect(() => {
     let cancelled = false;
+    let revision = 0;
+    let receivedAuthEvent = false;
 
-    const syncRole = async (userId: string | undefined) => {
+    const syncSession = (session: Session | null) => {
+      if (cancelled) return;
+      const currentRevision = ++revision;
+      setSession(session);
+      const userId = session?.user?.id;
       if (!userId) {
         setRole(null);
         return;
       }
 
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('role')
-        .eq('id', userId)
-        .single();
-
-      if (cancelled) return;
-
-      if (error || !data) {
-        setRole(null);
-        return;
-      }
-
-      setRole((data as { role: UserRole }).role);
+      // Defer database work outside the auth callback and ignore stale
+      // profile responses after account changes or sign-out.
+      window.setTimeout(async () => {
+        if (cancelled || revision !== currentRevision) return;
+        try {
+          const { data, error } = await supabase
+            .from('profiles')
+            .select('role')
+            .eq('id', userId)
+            .eq('is_active', true)
+            .is('deleted_at', null)
+            .single();
+          if (cancelled || revision !== currentRevision) return;
+          setRole(error || !data ? null : (data as { role: UserRole }).role);
+        } catch {
+          if (!cancelled && revision === currentRevision) setRole(null);
+        }
+      }, 0);
     };
 
     setLoading(true);
-
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (cancelled) return;
-      setSession(session);
-      void syncRole(session?.user?.id);
-    });
-
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session);
-      void syncRole(session?.user?.id);
+      receivedAuthEvent = true;
+      syncSession(session);
+    });
+
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!receivedAuthEvent) syncSession(session);
+    }).catch(() => {
+      if (!receivedAuthEvent) syncSession(null);
     });
 
     return () => {

@@ -76,10 +76,10 @@ export default function ShopPageClient({ categories, products, total, filters, f
     setQDraft(filters.q);
   }
 
-  const navigate = (next: ShopFilters) => {
-    const query = shopFiltersToQuery(next);
+  const navigate = (next: ShopFilters, paginate = false) => {
+    const query = shopFiltersToQuery(paginate ? next : { ...next, page: 1 });
     startTransition(() => {
-      router.push(query ? `${pathname}?${query}` : pathname, { scroll: false });
+      router.push(query ? `${pathname}?${query}` : pathname, { scroll: paginate });
     });
   };
 
@@ -125,7 +125,8 @@ export default function ShopPageClient({ categories, products, total, filters, f
   }, []);
 
   const hasFilters = hasActiveShopFilters(filters);
-  const canLoadMore = products.length < total && filters.limit < 96;
+  const page = filters.page ?? 1;
+  const pageCount = Math.max(1, Math.ceil(total / filters.limit));
 
   // Removable chips for every active filter.
   const chips: { key: string; label: string; next: ShopFilters }[] = [];
@@ -261,32 +262,41 @@ export default function ShopPageClient({ categories, products, total, filters, f
                       <ProductCard key={product.id} product={product} priority={index < 2} saveShopScroll />
                     ))}
                   </div>
-                  {canLoadMore && (
-                    <div className="mt-12 flex flex-col items-center gap-3">
-                      <p className="text-sm text-ink-soft">
-                        Showing {products.length} of {total}
-                      </p>
+                  {pageCount > 1 && (
+                    <nav aria-label="Product pages" className="mt-10 flex flex-wrap items-center justify-center gap-3">
                       <button
                         type="button"
-                        onClick={() => navigate({ ...filters, limit: filters.limit + SHOP_PAGE_SIZE })}
-                        className="btn-luxury btn-luxury-secondary"
+                        disabled={page <= 1}
+                        onClick={() => navigate({ ...filters, page: page - 1 }, true)}
+                        className="btn-luxury btn-luxury-secondary disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        Load More
+                        Previous
                       </button>
-                    </div>
+                      <p className="text-sm text-ink-soft">Page {page} of {pageCount}</p>
+                      <button
+                        type="button"
+                        disabled={page >= pageCount}
+                        onClick={() => navigate({ ...filters, page: page + 1 }, true)}
+                        className="btn-luxury btn-luxury-secondary disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        Next
+                      </button>
+                    </nav>
                   )}
                 </>
               ) : (
                 <div className="border border-beige bg-white px-5 py-14 text-center sm:px-6">
                   <p className="font-heading text-2xl text-ink sm:text-3xl">
-                    {hasFilters ? 'No pieces match these filters' : 'No pieces are listed yet'}
+                    {page > 1 ? 'This page is no longer available' : hasFilters ? 'No pieces match these filters' : 'No pieces are listed yet'}
                   </p>
                   <p className="mx-auto mt-3 max-w-md text-sm leading-7 text-ink-soft">
-                    {hasFilters
+                    {page > 1 ? 'Return to the first page to continue browsing.' : hasFilters
                       ? 'Try removing a filter or searching with different words.'
                       : 'Products added in the admin will appear here.'}
                   </p>
-                  {hasFilters && (
+                  {page > 1 ? (
+                    <button type="button" onClick={() => navigate({ ...filters, page: 1 }, true)} className="btn-luxury btn-luxury-primary mt-7">First page</button>
+                  ) : hasFilters && (
                     <button type="button" onClick={resetAll} className="btn-luxury btn-luxury-primary mt-7">
                       Reset all filters
                     </button>

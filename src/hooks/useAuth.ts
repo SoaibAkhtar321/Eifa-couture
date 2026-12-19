@@ -11,6 +11,33 @@ import { useMemo } from 'react';
 
 import { createClient } from '@/lib/supabase/client';
 import { useAuthStore } from '@/store/auth-store';
+import { isSafeRedirectPath } from '@/lib/utils';
+
+type AuthError = { message: string };
+type SessionTokens = { access_token: string; refresh_token: string };
+type AuthResult = { error: AuthError | null; session?: SessionTokens | null };
+
+const AUTH_ERROR: AuthError = { message: 'Something went wrong. Please try again.' };
+
+async function postAuth(path: string, body: Record<string, string>): Promise<AuthResult> {
+  try {
+    const res = await fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const json: { error?: AuthError | null; session?: SessionTokens | null } | null = await res.json();
+    if (!res.ok || json?.error || !json) {
+      return { error: typeof json?.error?.message === 'string' ? json.error : AUTH_ERROR };
+    }
+    if (json.session && (typeof json.session.access_token !== 'string' || typeof json.session.refresh_token !== 'string')) {
+      return { error: AUTH_ERROR };
+    }
+    return { error: null, session: json.session };
+  } catch {
+    return { error: AUTH_ERROR };
+  }
+}
 
 export function useAuth() {
   const sessionUser = useAuthStore((state) => state.user);
@@ -34,63 +61,41 @@ export function useAuth() {
   // success, the tokens returned are handed to `supabase.auth.setSession`
   // so the browser client and auth store hydrate exactly as before.
   const signInWithPassword = async (email: string, password: string) => {
-    const res = await fetch('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
-    });
-    const json = await res.json().catch(() => ({ error: { message: 'Something went wrong. Please try again.' } }));
-
-    if (json.error) {
-      return { error: json.error };
+    const { error, session } = await postAuth('/api/auth/login', { email, password });
+    if (error || !session) return { error: error ?? AUTH_ERROR };
+    try {
+      const { error: sessionError } = await supabase.auth.setSession(session);
+      return { error: sessionError };
+    } catch {
+      return { error: AUTH_ERROR };
     }
-
-    if (json.session) {
-      await supabase.auth.setSession({
-        access_token: json.session.access_token,
-        refresh_token: json.session.refresh_token,
-      });
-    }
-
-    return { error: null };
   };
 
-  const signUp = async (email: string, password: string) => {
-    const res = await fetch('/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
-    });
-    const json = await res.json().catch(() => ({ error: { message: 'Something went wrong. Please try again.' } }));
-
-    if (json.error) {
-      return { error: json.error };
+  const signUp = async (email: string, password: string, fullName: string) => {
+    const { error, session } = await postAuth('/api/auth/register', { email, password, fullName });
+    if (error) return { error, needsConfirmation: false };
+    if (session === null) return { error: null, needsConfirmation: true };
+    if (!session) return { error: AUTH_ERROR, needsConfirmation: false };
+    try {
+      const { error: sessionError } = await supabase.auth.setSession(session);
+      return { error: sessionError, needsConfirmation: false };
+    } catch {
+      return { error: AUTH_ERROR, needsConfirmation: false };
     }
-
-    if (json.session) {
-      await supabase.auth.setSession({
-        access_token: json.session.access_token,
-        refresh_token: json.session.refresh_token,
-      });
-    }
-
-    return { error: null };
   };
 
   const resetPasswordForEmail = async (email: string) => {
-    const res = await fetch('/api/auth/forgot-password', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email }),
-    });
-    const json = await res.json().catch(() => ({ error: { message: 'Something went wrong. Please try again.' } }));
-
-    return { error: json.error ?? null };
+    const { error } = await postAuth('/api/auth/forgot-password', { email });
+    return { error };
   };
 
   const updatePassword = async (password: string) => {
-    const { error } = await supabase.auth.updateUser({ password });
-    return { error };
+    try {
+      const { error } = await supabase.auth.updateUser({ password });
+      return { error };
+    } catch {
+      return { error: AUTH_ERROR };
+    }
   };
 
   const updateProfile = async (data: {
@@ -147,14 +152,18 @@ export function useAuth() {
     // string on `redirectTo`: Supabase only honours redirect URLs that match
     // its allow-list exactly, and otherwise falls back to the Site URL (the
     // home page). The callback route reads this cookie after sign-in.
-    if (redirectTo && redirectTo.startsWith('/') && !redirectTo.startsWith('//')) {
-      document.cookie = `eifa_auth_next=${encodeURIComponent(redirectTo)}; path=/; max-age=600; SameSite=Lax`;
+    if (isSafeRedirectPath(redirectTo)) {
+      document.cookie = `eifa_auth_next=${encodeURIComponent(redirectTo)}; path=/; max-age=600; SameSite=Lax${window.location.protocol === 'https:' ? '; Secure' : ''}`;
     }
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: `${window.location.origin}/auth/callback` },
-    });
-    return { error };
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: `${window.location.origin}/auth/callback` },
+      });
+      return { error };
+    } catch {
+      return { error: AUTH_ERROR };
+    }
   };
 
   return {

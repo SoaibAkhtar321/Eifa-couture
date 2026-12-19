@@ -26,7 +26,7 @@ export async function collectionChangedAction(input: {
   } = await supabase.auth.getUser();
   if (!user) return { error: 'Please sign in again.' };
 
-  const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single();
+  const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).eq('is_active', true).is('deleted_at', null).single();
   const role = (profile as { role: UserRole } | null)?.role;
   if (role !== 'admin' && role !== 'superadmin') return { error: 'Only admins can manage collections.' };
 

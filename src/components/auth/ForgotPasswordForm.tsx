@@ -57,13 +57,13 @@ export default function ForgotPasswordForm() {
         </div>
 
         {error && (
-          <p className="mb-4 font-body text-xs text-red-700 bg-red-50 border border-red-200 px-4 py-3">
+          <p role="alert" className="mb-4 font-body text-xs text-red-700 bg-red-50 border border-red-200 px-4 py-3">
             {error}
           </p>
         )}
 
         {successMessage && (
-          <p className="mb-4 font-body text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 px-4 py-3">
+          <p role="status" className="mb-4 font-body text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 px-4 py-3">
             {successMessage}
           </p>
         )}
@@ -81,7 +81,7 @@ export default function ForgotPasswordForm() {
               id="email"
               name="email"
               placeholder="Enter your email"
-              className="w-full border border-beige bg-ivory px-4 py-3 font-body text-sm text-charcoal outline-none transition-colors focus:border-gold placeholder:text-ink-muted"
+              className="w-full border border-beige bg-ivory px-4 py-3 font-body text-base text-charcoal outline-none sm:text-sm transition-colors focus:border-gold placeholder:text-ink-muted"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               autoComplete="email"

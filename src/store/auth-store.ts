@@ -47,14 +47,13 @@ export const useAuthStore = create<AuthState>()((set) => ({
   isLoading: true,
 
   setSession: (session) =>
-    set({
+    set((state) => ({
       session,
       user: session?.user ?? null,
       isLoading: false,
-      // Session gone (sign-out) → role is definitely stale, clear it
-      // immediately rather than waiting on the async role fetch.
-      ...(session === null ? { role: null } : {}),
-    }),
+      // Never carry roles from one customer session into another.
+      ...(session === null || session.user.id !== state.user?.id ? { role: null } : {}),
+    })),
 
   setRole: (role) => set({ role }),
 

@@ -122,15 +122,17 @@ export function productMatchesSearch(product: Product, rawQuery: string): boolea
 }
 
 export function productMatchesPrice(product: Product, priceFilter: PriceFilter): boolean {
+  // Match the price the shopper sees on the product card, including variant overrides.
+  const price = product.minPrice;
   switch (priceFilter) {
     case 'under-2000':
-      return product.price < 2000;
+      return price < 2000;
     case '2000-4000':
-      return product.price >= 2000 && product.price <= 4000;
+      return price >= 2000 && price <= 4000;
     case '4000-7000':
-      return product.price > 4000 && product.price <= 7000;
+      return price > 4000 && price <= 7000;
     case '7000-plus':
-      return product.price > 7000;
+      return price > 7000;
     case 'all':
     default:
       return true;
@@ -195,9 +197,9 @@ export function sortProducts(
     case 'relevance':
       return rankProducts(sorted, rawQuery);
     case 'price-low-high':
-      return sorted.sort((a, b) => a.price - b.price);
+      return sorted.sort((a, b) => a.minPrice - b.minPrice);
     case 'price-high-low':
-      return sorted.sort((a, b) => b.price - a.price);
+      return sorted.sort((a, b) => b.minPrice - a.minPrice);
     case 'popularity':
       return sorted.sort((a, b) => Number(b.isBestSeller) - Number(a.isBestSeller));
     case 'name-a-z':

@@ -40,6 +40,7 @@ export interface ShopFilters {
   inStock: boolean;
   sort: ShopSort;
   limit: number;
+  page?: number;
 }
 
 export const DEFAULT_SHOP_FILTERS: ShopFilters = {
@@ -54,6 +55,7 @@ export const DEFAULT_SHOP_FILTERS: ShopFilters = {
   inStock: false,
   sort: 'newest',
   limit: SHOP_PAGE_SIZE,
+  page: 1,
 };
 
 type RawParams = Record<string, string | string[] | undefined>;
@@ -84,6 +86,7 @@ export function parseShopFilters(params: RawParams): ShopFilters {
   const sort = first(params.sort) as ShopSort;
   const category = first(params.category).trim().slice(0, 80);
   const limit = Math.floor(Number(first(params.limit)));
+  const page = Number(first(params.page));
 
   return {
     audience: isAudience(audience) ? audience : null,
@@ -96,6 +99,7 @@ export function parseShopFilters(params: RawParams): ShopFilters {
     price: PRICE_VALUES.includes(price) ? price : 'all',
     inStock: first(params.stock) === 'in',
     sort: SORT_VALUES.includes(sort) ? sort : 'newest',
+    page: Number.isSafeInteger(page) && page > 0 && page <= 1_000_000 ? page : 1,
     limit:
       Number.isFinite(limit) && limit > SHOP_PAGE_SIZE
         ? Math.min(Math.ceil(limit / SHOP_PAGE_SIZE) * SHOP_PAGE_SIZE, SHOP_MAX_LIMIT)
@@ -117,6 +121,7 @@ export function shopFiltersToQuery(filters: ShopFilters): string {
   if (filters.inStock) params.set('stock', 'in');
   if (filters.sort !== 'newest') params.set('sort', filters.sort);
   if (filters.limit > SHOP_PAGE_SIZE) params.set('limit', String(filters.limit));
+  if ((filters.page ?? 1) > 1) params.set('page', String(filters.page));
   return params.toString();
 }
 

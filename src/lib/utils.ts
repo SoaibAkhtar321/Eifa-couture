@@ -292,7 +292,15 @@ export function highlightSegments(text: string, query: string): TextSegment[] {
  */
 export function isSafeRedirectPath(path: string | null | undefined): path is string {
   if (!path) return false;
-  return path.startsWith('/') && !path.startsWith('//') && !path.includes('\\');
+  if (!path.startsWith('/') || path.startsWith('//') || path.includes('\\')) return false;
+  // Reject ASCII control characters, which browsers can strip during URL parsing.
+  if (Array.from(path).some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) return false;
+  try {
+    const base = 'https://redirect.invalid';
+    return new URL(path, base).origin === base;
+  } catch {
+    return false;
+  }
 }
 
 export function sanitizeRedirectPath(path: string | null | undefined, fallback = '/account'): string {

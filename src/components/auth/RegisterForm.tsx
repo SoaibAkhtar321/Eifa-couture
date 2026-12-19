@@ -7,9 +7,7 @@
    no new visual language introduced. Rendered by
    src/app/register/page.tsx.
 
-   Confirm Email is OFF in Supabase, so a successful signUp already
-   returns an authenticated session — register behaves like login and
-   redirects immediately rather than showing a "check your email" step.
+   Supports both immediate sessions and email confirmation.
    ============================================ */
 
 import { useState } from 'react';
@@ -29,6 +27,7 @@ export default function RegisterForm() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
@@ -36,7 +35,7 @@ export default function RegisterForm() {
   // Raw param (may be null) — forwarded to Login so the redirect
   // survives a Login <-> Register detour. `redirectTo` is the
   // resolved destination used for this form's own post-signup nav.
- const redirectParam = searchParams.get('next') || searchParams.get('redirect');
+  const redirectParam = searchParams.get('next') || searchParams.get('redirect');
   const redirectTo = sanitizeRedirectPath(redirectParam, '/account');
 
   const loginHref = redirectParam
@@ -53,9 +52,10 @@ export default function RegisterForm() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setSuccessMessage(null);
 
-    if (!fullName.trim()) {
-      setError('Please enter your full name.');
+    if (!fullName.trim() || fullName.trim().length > 120) {
+      setError('Please enter your full name (up to 120 characters).');
       return;
     }
     if (!isValidEmail(email)) {
@@ -72,7 +72,7 @@ export default function RegisterForm() {
     }
 
     setIsSubmitting(true);
-    const { error: signUpError } = await signUp(email, password);
+    const { error: signUpError, needsConfirmation } = await signUp(email.trim(), password, fullName.trim());
     setIsSubmitting(false);
 
     if (signUpError) {
@@ -80,11 +80,11 @@ export default function RegisterForm() {
       return;
     }
 
-    // Confirm Email is OFF — signUp already produced an authenticated
-    // session, so behave exactly like a successful login: reset the
-    // form, then redirect and refresh so server components re-read
-    // the new session.
     resetFields();
+    if (needsConfirmation) {
+      setSuccessMessage('Please check your email for a confirmation link before signing in.');
+      return;
+    }
     router.push(redirectTo);
     router.refresh();
   };
@@ -129,8 +129,14 @@ export default function RegisterForm() {
         </div>
 
         {error && (
-          <p className="mb-4 font-body text-xs text-red-700 bg-red-50 border border-red-200 px-4 py-3">
+          <p role="alert" className="mb-4 font-body text-xs text-red-700 bg-red-50 border border-red-200 px-4 py-3">
             {error}
+          </p>
+        )}
+
+        {successMessage && (
+          <p role="status" className="mb-4 font-body text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 px-4 py-3">
+            {successMessage}
           </p>
         )}
 
@@ -148,10 +154,11 @@ export default function RegisterForm() {
               id="fullName"
               name="fullName"
               placeholder="Enter your full name"
-              className="w-full border border-charcoal/15 bg-ivory px-4 py-3 font-body text-sm text-charcoal outline-none transition-colors focus:border-gold placeholder:text-ink-muted"
+              className="w-full border border-charcoal/15 bg-ivory px-4 py-3 font-body text-base text-charcoal outline-none sm:text-sm transition-colors focus:border-gold placeholder:text-ink-muted"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               autoComplete="name"
+              maxLength={120}
               required
             />
           </div>
@@ -168,7 +175,7 @@ export default function RegisterForm() {
               id="email"
               name="email"
               placeholder="Enter your email"
-              className="w-full border border-charcoal/15 bg-ivory px-4 py-3 font-body text-sm text-charcoal outline-none transition-colors focus:border-gold placeholder:text-ink-muted"
+              className="w-full border border-charcoal/15 bg-ivory px-4 py-3 font-body text-base text-charcoal outline-none sm:text-sm transition-colors focus:border-gold placeholder:text-ink-muted"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               autoComplete="email"
@@ -188,7 +195,7 @@ export default function RegisterForm() {
               id="password"
               name="password"
               placeholder="At least 8 characters"
-              className="w-full border border-charcoal/15 bg-ivory px-4 py-3 font-body text-sm text-charcoal outline-none transition-colors focus:border-gold placeholder:text-ink-muted"
+              className="w-full border border-charcoal/15 bg-ivory px-4 py-3 font-body text-base text-charcoal outline-none sm:text-sm transition-colors focus:border-gold placeholder:text-ink-muted"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete="new-password"
@@ -208,7 +215,7 @@ export default function RegisterForm() {
               id="confirmPassword"
               name="confirmPassword"
               placeholder="Re-enter your password"
-              className="w-full border border-charcoal/15 bg-ivory px-4 py-3 font-body text-sm text-charcoal outline-none transition-colors focus:border-gold placeholder:text-ink-muted"
+              className="w-full border border-charcoal/15 bg-ivory px-4 py-3 font-body text-base text-charcoal outline-none sm:text-sm transition-colors focus:border-gold placeholder:text-ink-muted"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               autoComplete="new-password"
@@ -218,7 +225,7 @@ export default function RegisterForm() {
 
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={isSubmitting || isGoogleLoading}
             className="btn-luxury btn-luxury-primary w-full mt-2 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isSubmitting ? 'Creating Account…' : 'Create Account'}

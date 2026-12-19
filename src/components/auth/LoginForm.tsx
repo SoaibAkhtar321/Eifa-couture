@@ -30,7 +30,7 @@ export default function LoginForm() {
   // Raw param (may be null) — used to decide whether to forward it to
   // Register. `redirectTo` below is the resolved destination used for
   // this form's own post-login navigation.
- const redirectParam = searchParams.get('next') || searchParams.get('redirect');
+  const redirectParam = searchParams.get('next') || searchParams.get('redirect');
   const redirectTo = sanitizeRedirectPath(redirectParam, '/account');
 
   const registerHref = redirectParam
@@ -51,7 +51,7 @@ export default function LoginForm() {
     }
 
     setIsSubmitting(true);
-    const { error: signInError } = await signInWithPassword(email, password);
+    const { error: signInError } = await signInWithPassword(email.trim(), password);
     setIsSubmitting(false);
 
     if (signInError) {
@@ -103,8 +103,14 @@ export default function LoginForm() {
           <div className="flex-grow border-t border-beige"></div>
         </div>
 
+        {!error && searchParams.get('error') === 'auth_callback_failed' && (
+          <p role="alert" className="mb-4 font-body text-xs text-red-700 bg-red-50 border border-red-200 px-4 py-3">
+            Sign-in could not be completed. Please try again.
+          </p>
+        )}
+
         {error && (
-          <p className="mb-4 font-body text-xs text-red-700 bg-red-50 border border-red-200 px-4 py-3">
+          <p role="alert" className="mb-4 font-body text-xs text-red-700 bg-red-50 border border-red-200 px-4 py-3">
             {error}
           </p>
         )}
@@ -123,7 +129,7 @@ export default function LoginForm() {
               id="email"
               name="email"
               placeholder="Enter your email"
-              className="w-full border border-charcoal/15 bg-ivory px-4 py-3 font-body text-sm text-charcoal outline-none transition-colors focus:border-gold placeholder:text-ink-muted"
+              className="w-full border border-charcoal/15 bg-ivory px-4 py-3 font-body text-base text-charcoal outline-none sm:text-sm transition-colors focus:border-gold placeholder:text-ink-muted"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               autoComplete="email"
@@ -151,7 +157,7 @@ export default function LoginForm() {
               id="password"
               name="password"
               placeholder="Enter your password"
-              className="w-full border border-charcoal/15 bg-ivory px-4 py-3 font-body text-sm text-charcoal outline-none transition-colors focus:border-gold placeholder:text-ink-muted"
+              className="w-full border border-charcoal/15 bg-ivory px-4 py-3 font-body text-base text-charcoal outline-none sm:text-sm transition-colors focus:border-gold placeholder:text-ink-muted"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete="current-password"
@@ -161,7 +167,7 @@ export default function LoginForm() {
 
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={isSubmitting || isGoogleLoading}
             className="btn-luxury btn-luxury-primary w-full mt-2 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isSubmitting ? 'Signing In…' : 'Sign In'}

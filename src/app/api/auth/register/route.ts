@@ -6,8 +6,7 @@
    calls this instead of the browser Supabase client directly; on
    success it returns the session tokens so the client can call
    `supabase.auth.setSession()` and hydrate the browser client / auth
-   store exactly as before (Confirm Email is OFF, so signUp already
-   returns an authenticated session).
+   store exactly as before when an authenticated session is returned.
    ============================================ */
 
 import { NextResponse, type NextRequest } from 'next/server';
@@ -17,6 +16,7 @@ import { createClient } from '@/lib/supabase/server';
 import { getClientIp, rateLimit, rateLimitResponseHeaders, RATE_LIMITS } from '@/lib/rate-limit';
 
 const registerSchema = z.object({
+  fullName: z.string().trim().min(1).max(120),
   email: z.string().trim().email(),
   password: z.string().min(8),
 });
@@ -37,7 +37,7 @@ export async function POST(request: NextRequest) {
 
   if (!parsed.success) {
     return NextResponse.json(
-      { error: { message: 'Please enter a valid email address and an 8+ character password.' } },
+      { error: { message: 'Please enter your full name, a valid email address and an 8+ character password.' } },
       { status: 400 }
     );
   }
@@ -48,6 +48,7 @@ export async function POST(request: NextRequest) {
     email: parsed.data.email,
     password: parsed.data.password,
     options: {
+      data: { full_name: parsed.data.fullName },
       emailRedirectTo: `${origin}/auth/callback`,
     },
   });

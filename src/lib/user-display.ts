@@ -16,12 +16,10 @@ type MinimalAuthUser =
 
 export function getUserDisplayName(user: MinimalAuthUser): string {
   const metadata = (user?.user_metadata ?? {}) as Record<string, unknown>;
-  return (
-    (metadata.full_name as string | undefined) ||
-    (metadata.name as string | undefined) ||
-    user?.email?.split('@')[0] ||
-    'Customer'
-  );
+  for (const value of [metadata.full_name, metadata.name]) {
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return user?.email?.split('@')[0] || 'Customer';
 }
 
 export function getUserInitial(user: MinimalAuthUser): string {
@@ -30,9 +28,8 @@ export function getUserInitial(user: MinimalAuthUser): string {
 
 export function getUserAvatarUrl(user: MinimalAuthUser): string | null {
   const metadata = (user?.user_metadata ?? {}) as Record<string, unknown>;
-  return (
-    (metadata.avatar_url as string | undefined) ||
-    (metadata.picture as string | undefined) ||
-    null
-  );
+  for (const value of [metadata.avatar_url, metadata.picture]) {
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return null;
 }

@@ -41,6 +41,8 @@ export async function requireAdmin(nextPath = '/admin'): Promise<AdminSession> {
     .from('profiles')
     .select('role, display_name')
     .eq('id', user.id)
+    .eq('is_active', true)
+    .is('deleted_at', null)
     .single();
 
   const row = profile as { role: UserRole; display_name: string } | null;

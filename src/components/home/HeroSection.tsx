@@ -44,7 +44,6 @@ const MARQUEE = [
 ];
 
 const ROTATE_MS = 4500;
-const EASE = [0.22, 1, 0.36, 1] as const;
 
 export default function HeroSection({
   banner = null,
@@ -58,12 +57,14 @@ export default function HeroSection({
   const [{ look, maxSeen }, setSlide] = useState({ look: 0, maxSeen: 0 });
   const showLook = (index: number) =>
     setSlide((s) => ({ look: index, maxSeen: Math.max(s.maxSeen, index) }));
+  const [paused, setPaused] = useState(false);
+  const [hovered, setHovered] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
   const reduce = useReducedMotion();
   const isDesktop = useIsDesktop();
 
   useEffect(() => {
-    if (reduce) return;
+    if (reduce || paused || hovered) return;
     const timer = window.setInterval(
       () =>
         setSlide((s) => {
@@ -73,73 +74,37 @@ export default function HeroSection({
       ROTATE_MS
     );
     return () => window.clearInterval(timer);
-  }, [reduce]);
+  }, [reduce, paused, hovered]);
 
-  // Scroll-linked parallax is a desktop flourish. On phones the headline
-  // sits on top of the image, so both must stay locked together.
+  // Scroll-linked parallax is a subtle desktop-only flourish.
   const parallax = !reduce && isDesktop;
 
   const { scrollYProgress } = useScroll({ target: sectionRef, offset: ['start start', 'end start'] });
   const progress = useSpring(scrollYProgress, { stiffness: 90, damping: 24, mass: 0.4 });
 
-  const imageY = useTransform(progress, [0, 1], ['0%', '12%']);
-  const imageScale = useTransform(progress, [0, 1], [1, 1.12]);
+  const imageY = useTransform(progress, [0, 1], ['0%', '3%']);
+  const imageScale = useTransform(progress, [0, 1], [1, 1.08]);
   const frameY = useTransform(progress, [0, 1], [0, -40]);
   const insetY = useTransform(progress, [0, 1], [0, -90]);
-  const textY = useTransform(progress, [0, 1], [0, -70]);
-  const textOpacity = useTransform(progress, [0, 0.7], [1, 0]);
-  const glowY = useTransform(progress, [0, 1], [0, 120]);
   const cueOpacity = useTransform(progress, [0, 0.12], [1, 0]);
-
-  const off = !!reduce;
-  const fade = (delay: number) =>
-    off
-      ? {}
-      : {
-          initial: { opacity: 0, y: 28 },
-          animate: { opacity: 1, y: 0 },
-          transition: { duration: 0.9, delay, ease: EASE },
-        };
-
 
   return (
     <section
       ref={sectionRef}
       aria-label="Eifa Couture — Lucknow Chikankari & silk"
-      className="surface-dark relative overflow-hidden"
+      className="relative overflow-hidden bg-espresso text-ivory"
     >
-      {/* Decorative gold glow that drifts as you scroll */}
-      <motion.div
-        aria-hidden="true"
-        style={parallax ? { y: glowY } : undefined}
-        className="pointer-events-none absolute -right-40 top-10 hidden h-[34rem] w-[34rem] rounded-full bg-gold/15 blur-3xl lg:block"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-linear-to-r from-transparent via-gold/60 to-transparent"
-      />
-
-      {/*
-        Mobile: image and headline share ONE grid cell, so the headline +
-        button sit on the lower part of the photo (app-style hero) instead
-        of stacking a tall image above a wall of text.
-        Desktop (lg): the original two-column layout.
-      */}
-      <div className="relative mx-auto grid w-full max-w-[1400px] items-center px-3 pb-4 pt-3 sm:px-6 lg:min-h-[calc(100svh-5rem)] lg:grid-cols-[1.05fr_1fr] lg:items-center lg:gap-10 lg:px-12 lg:pb-20 lg:pt-14 xl:px-16">
+      {/* The mobile story sits below the unobstructed photograph; desktop retains the split editorial layout. */}
+      <div className="relative mx-auto grid w-full max-w-[1400px] items-center gap-5 px-3 pb-5 pt-3 sm:gap-8 sm:px-6 lg:min-h-[calc(100svh-5rem)] lg:grid-cols-[1.05fr_1fr] lg:gap-10 lg:px-12 lg:pb-20 lg:pt-14 xl:px-16">
         {/* Visual: rotating looks with parallax + karigar inset */}
         <motion.div
           style={parallax ? { y: frameY } : undefined}
-          className="relative col-start-1 row-start-1 sm:col-auto sm:row-auto lg:order-2"
+          className="relative min-w-0 lg:order-2"
         >
           <motion.div
-            {...(off
-              ? {}
-              : {
-                  initial: { opacity: 0, scale: 0.97 },
-                  animate: { opacity: 1, scale: 1 },
-                  transition: { duration: 0.9, ease: EASE },
-                })}
-            className="relative aspect-[4/5] max-h-[72svh] w-full overflow-hidden rounded-2xl border border-gold/40 bg-maroon-dark shadow-[0_20px_50px_rgba(0,0,0,0.4)] sm:aspect-[5/4] sm:max-h-none lg:aspect-[5/5.2] lg:rounded-[1.75rem] lg:shadow-[0_30px_80px_rgba(0,0,0,0.45)]"
+            onMouseEnter={() => setHovered(true)}
+            onMouseLeave={() => setHovered(false)}
+            className="relative aspect-[4/5] max-h-[49svh] w-full overflow-hidden rounded-xl border border-gold/30 bg-espresso sm:aspect-[5/4] sm:max-h-none lg:aspect-[5/5.2] lg:rounded-[1.75rem] lg:shadow-[0_20px_55px_rgba(0,0,0,0.25)]"
           >
             <motion.div
               style={parallax ? { y: imageY, scale: imageScale } : undefined}
@@ -150,11 +115,12 @@ export default function HeroSection({
                   <Image
                     key={item.src}
                     src={item.src}
-                    alt={item.alt}
+                    alt={look === i ? item.alt : ''}
+                    aria-hidden={look !== i}
                     fill
                     priority={i === 0}
                     sizes="(max-width: 640px) 96vw, (max-width: 1024px) 92vw, 48vw"
-                    className={`object-cover object-[50%_12%] transition-[opacity,transform] duration-[1400ms] ease-out ${
+                    className={`object-cover object-[50%_12%] transition-[opacity,transform] duration-[1400ms] ease-out motion-reduce:transition-none ${
                       look === i ? 'scale-100 opacity-100' : 'scale-105 opacity-0'
                     }`}
                   />
@@ -162,28 +128,31 @@ export default function HeroSection({
               )}
             </motion.div>
 
-            {/* Gradient: strong at the bottom on phones so the headline is readable */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-linear-to-t from-maroon-dark/95 via-maroon-dark/35 via-45% to-transparent sm:from-maroon-dark/50 sm:via-transparent sm:via-100%"
-            />
-
             <span className="absolute left-3 top-3 rounded-full bg-espresso/70 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-gold-light backdrop-blur sm:hidden">
               ✦ Since 1998 · Lucknow
             </span>
 
-            <div className="absolute right-3 top-3 flex gap-1.5 rounded-full bg-espresso/70 px-2.5 py-1.5 backdrop-blur">
+            <div className="absolute bottom-3 right-3 flex items-center rounded-full bg-espresso/90 px-1 text-ivory">
               {LOOKS.map((item, i) => (
                 <button
                   key={item.src}
                   type="button"
-                  aria-label={`Show look ${i + 1}`}
-                  onClick={() => showLook(i)}
-                  className={`h-1.5 rounded-full transition-all duration-500 ${
-                    look === i ? 'w-5 bg-gold' : 'w-1.5 bg-ivory/50'
-                  }`}
-                />
+                  aria-label={`Show look ${i + 1}: ${item.alt}`}
+                  aria-pressed={look === i}
+                  onClick={() => { showLook(i); setPaused(true); }}
+                  className="flex h-11 w-9 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-gold"
+                >
+                  <span aria-hidden="true" className={`h-1.5 rounded-full transition-[width,background-color] ${look === i ? 'w-5 bg-gold' : 'w-2 bg-ivory/60'}`} />
+                </button>
               ))}
+              <button
+                  type="button"
+                  aria-label={paused ? 'Play slideshow' : 'Pause slideshow'}
+                  onClick={() => setPaused((value) => !value)}
+                  className="flex h-11 w-11 items-center justify-center rounded-full text-lg focus-visible:outline-2 focus-visible:outline-gold motion-reduce:hidden"
+                >
+                  <span aria-hidden="true">{paused ? '▶' : 'Ⅱ'}</span>
+              </button>
             </div>
           </motion.div>
 
@@ -207,54 +176,49 @@ export default function HeroSection({
           </motion.figure>
         </motion.div>
 
-        {/* Story — overlays the bottom of the photo on phones */}
+        {/* Story — separate from the image on every screen size. */}
         <motion.div
-          style={parallax ? { y: textY, opacity: textOpacity } : undefined}
-          className="relative z-10 col-start-1 row-start-1 self-end p-5 pb-6 sm:col-auto sm:row-auto sm:self-auto sm:p-0 sm:pt-12 lg:order-1 lg:self-center lg:pt-0"
+          className="relative min-w-0 px-3 pb-1 text-center sm:px-0 sm:pt-8 sm:text-left lg:order-1 lg:self-center lg:pt-0"
         >
           <motion.p
-            {...fade(0.1)}
-            className="flex items-center gap-2.5 text-[10px] uppercase tracking-[0.28em] text-gold-light sm:text-xs lg:gap-3 lg:tracking-[0.32em]"
+            className="flex items-center justify-center gap-2.5 text-[10px] uppercase tracking-[0.28em] text-gold-light sm:justify-start sm:text-xs lg:gap-3 lg:tracking-[0.32em]"
           >
             <span className="block h-px w-6 bg-gold lg:w-10" aria-hidden="true" />
             The Chikankari House of Lucknow
           </motion.p>
 
           <motion.h1
-            {...fade(0.2)}
-            className="mt-2.5 font-heading text-[1.85rem] leading-[1.08] text-ivory sm:text-5xl lg:mt-4 lg:text-6xl xl:text-[4rem]"
+            className="mt-3 font-heading text-[2rem] leading-[1.08] text-ivory sm:text-5xl lg:mt-4 lg:text-6xl xl:text-[4rem]"
           >
             {banner?.title ? (
               banner.title
             ) : (
               <>
                 Lucknow’s heritage,
-                <span className="text-gradient-gold block italic">woven in silk.</span>
+                <span className="block italic text-gold-light">woven in silk.</span>
               </>
             )}
           </motion.h1>
 
           {/* Phones: one short, readable line of the story (tablet/desktop get the full paragraph below) */}
           <motion.p
-            {...fade(0.3)}
-            className="mt-2 line-clamp-2 max-w-[22rem] text-[13px] leading-5 text-ivory/85 sm:hidden"
+            className="mx-auto mt-3 max-w-[25rem] text-sm leading-6 text-ivory/85 sm:hidden"
           >
             {banner?.subtitle || 'Hand-embroidered Chikankari on pure silk and fine cotton, made by Lucknow’s master karigars.'}
           </motion.p>
 
           {/* Long story copy is for tablet/desktop */}
           <motion.p
-            {...fade(0.3)}
             className="mt-5 hidden max-w-xl text-base leading-8 text-ivory/85 sm:block"
           >
             {banner?.subtitle ||
               'For over two decades our family atelier has worked with Lucknow’s master karigars — hand-embroidering Chikankari on pure silk, chanderi and fine cotton. Sarees, kurtas, dupattas and silk accessories, made the slow, honest way.'}
           </motion.p>
 
-          <motion.div {...fade(0.4)} className="mt-4 lg:mt-7">
+          <motion.div className="mt-4 lg:mt-7">
             <Link
               href={banner?.link_url || '/shop?collection=new-arrivals'}
-              className="inline-flex min-h-11 items-center rounded-full bg-gold px-6 text-[11px] font-semibold uppercase tracking-[0.18em] text-espresso shadow-[0_10px_30px_rgba(200,165,72,0.35)] transition-colors hover:bg-gold-light lg:min-h-12 lg:px-7"
+              className="inline-flex min-h-12 items-center rounded-full bg-gold px-7 text-[11px] font-semibold uppercase tracking-[0.18em] text-espresso shadow-[0_10px_30px_rgba(200,165,72,0.35)] transition-colors hover:bg-gold-light lg:min-h-12 lg:px-7"
             >
               {banner?.cta_label || 'Shop New Arrivals'}
             </Link>
@@ -292,7 +256,6 @@ export default function HeroSection({
           </motion.div>
 
           <motion.dl
-            {...fade(0.6)}
             className="mt-9 hidden max-w-xl grid-cols-4 gap-6 border-t border-gold/30 pt-6 sm:grid"
           >
             {STATS.map((stat) => (
@@ -312,22 +275,22 @@ export default function HeroSection({
       <nav aria-label="Shop by audience" className="px-3 pb-4 sm:px-6 lg:hidden">
         <ul className="flex gap-2.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {AUDIENCE_TILES.map((tile) => (
-            <li key={tile.href} className="min-w-0 flex-1">
+            <li key={tile.href} className="shrink-0 flex-1">
               <Link
                 href={tile.href}
                 className="flex min-h-11 items-center gap-2 rounded-full border border-gold/40 bg-espresso/60 py-1 pl-1 pr-3 transition-colors active:bg-espresso"
               >
-                <span className="relative block h-9 w-9 shrink-0 overflow-hidden rounded-full">
+                <span className="relative block h-8 w-8 shrink-0 overflow-hidden rounded-full">
                   <Image
                     src={panelImages[tile.key]?.trim() || tile.image}
                     alt=""
                     fill
-                    sizes="36px"
+                    sizes="32px"
                     className="object-cover object-[50%_20%]"
                   />
                 </span>
-                <span className="truncate text-[11px] font-semibold uppercase tracking-[0.08em] text-ivory">
-                  {tile.key === 'accessories' ? 'Bags' : tile.label.replace('For ', '')}
+                <span className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.08em] text-ivory">
+                  {tile.label.replace('For ', '')}
                 </span>
               </Link>
             </li>
@@ -360,7 +323,7 @@ export default function HeroSection({
 
       {/* Moving heritage ribbon */}
       <div className="relative overflow-hidden border-y border-gold/30 bg-espresso py-2 text-ivory sm:py-3" aria-hidden="true">
-        <div className="flex w-max animate-[eifa-marquee_32s_linear_infinite] gap-10 whitespace-nowrap motion-reduce:animate-none">
+        <div className={`flex w-max gap-10 whitespace-nowrap motion-reduce:animate-none ${paused ? '' : 'animate-[eifa-marquee_32s_linear_infinite]'}`}>
           {[...MARQUEE, ...MARQUEE].map((text, i) => (
             <span key={i} className="flex items-center gap-10 font-subheading text-sm italic tracking-wide sm:text-lg">
               {text}

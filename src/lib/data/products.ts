@@ -106,6 +106,7 @@ export function mapProductRow(row: ProductRow): Product {
       .map((image) => image.url);
   }
 
+  const variantGallery = Array.from(new Set(Object.values(imagesByColor).flat()));
   const colorMap = new Map<string, ProductColor>();
   const stock: Record<string, number> = {};
   const variants: ProductVariant[] = [];
@@ -152,7 +153,9 @@ export function mapProductRow(row: ProductRow): Product {
     shortDescription: row.short_description,
     price: row.price,
     compareAtPrice: row.compare_at_price,
-    images: images.length > 0 ? images : [getCategoryPlaceholder(categorySlug)],
+    images: images.length > 0 ? images : variantGallery.length > 0
+      ? variantGallery
+      : [getCategoryPlaceholder(categorySlug)],
     imagesByColor,
     category: categorySlug,
     audience: row.audience ?? null,
@@ -211,7 +214,8 @@ export async function fetchProductBySlug(
     .is('deleted_at', null)
     .maybeSingle();
 
-  if (error || !data) return null;
+  if (error) throw new Error('Unable to load the product catalogue.', { cause: error });
+  if (!data) return null;
   return mapProductRow(data as unknown as ProductRow);
 }
 
@@ -310,11 +314,13 @@ export async function fetchRelatedProducts(
     .maybeSingle();
 
   if (categoryRow?.id) {
-    const { data, error } = await supabase
+    let query = supabase
       .from('products')
       .select(PRODUCT_SELECT)
       .eq('is_active', true)
-      .eq('category_id', categoryRow.id)
+      .eq('category_id', categoryRow.id);
+    query = audience ? query.eq('audience', audience) : query.is('audience', null);
+    const { data, error } = await query
       .is('deleted_at', null)
       .neq('id', productId)
       .order('created_at', { ascending: false })

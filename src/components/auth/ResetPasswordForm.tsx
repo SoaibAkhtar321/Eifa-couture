@@ -62,13 +62,13 @@ export default function ResetPasswordForm() {
         </div>
 
         {error && (
-          <p className="mb-4 font-body text-xs text-red-700 bg-red-50 border border-red-200 px-4 py-3">
+          <p role="alert" className="mb-4 font-body text-xs text-red-700 bg-red-50 border border-red-200 px-4 py-3">
             {error}
           </p>
         )}
 
         {successMessage && (
-          <p className="mb-4 font-body text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 px-4 py-3">
+          <p role="status" className="mb-4 font-body text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 px-4 py-3">
             {successMessage}
           </p>
         )}
@@ -86,7 +86,7 @@ export default function ResetPasswordForm() {
               id="password"
               name="password"
               placeholder="At least 8 characters"
-              className="w-full border border-beige bg-ivory px-4 py-3 font-body text-sm text-charcoal outline-none transition-colors focus:border-gold placeholder:text-ink-muted"
+              className="w-full border border-beige bg-ivory px-4 py-3 font-body text-base text-charcoal outline-none sm:text-sm transition-colors focus:border-gold placeholder:text-ink-muted"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete="new-password"
@@ -106,7 +106,7 @@ export default function ResetPasswordForm() {
               id="confirmPassword"
               name="confirmPassword"
               placeholder="Re-enter your new password"
-              className="w-full border border-beige bg-ivory px-4 py-3 font-body text-sm text-charcoal outline-none transition-colors focus:border-gold placeholder:text-ink-muted"
+              className="w-full border border-beige bg-ivory px-4 py-3 font-body text-base text-charcoal outline-none sm:text-sm transition-colors focus:border-gold placeholder:text-ink-muted"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               autoComplete="new-password"

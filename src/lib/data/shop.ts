@@ -2,8 +2,9 @@
    EIFA COUTURE — Shop data access (server-side filtering)
    ============================================
    The shop page used to download every product and filter in the
-   browser. Everything is now filtered, sorted and paged by Supabase;
-   only the requested page of products is sent to the client.
+   browser. Base filters and normal pagination run in Supabase; derived
+   variant price and inventory filters run on the server. Only the
+   requested page of products is sent to the client.
    ============================================ */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -11,7 +12,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { expandCategorySlugs, type Audience } from '@/lib/catalog';
 import { SIZES } from '@/lib/constants';
 import { mapProductRow, PRODUCT_SELECT, type ProductRow } from '@/lib/data/products';
-import { getPriceBounds, type ShopFilters } from '@/lib/shop-filters';
+import { productMatchesPrice } from '@/lib/search';
+import type { ShopFilters } from '@/lib/shop-filters';
 import type { Category, Product } from '@/types';
 
 export interface ShopFacets {
@@ -32,43 +34,15 @@ function safeSearchTerm(value: string): string {
   return value.replace(/[%*,()"\\:]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-interface VariantRow {
-  product_id: string;
-  size: string;
-  color_name: string;
-  inventory: { quantity: number; reserved: number } | { quantity: number; reserved: number }[] | null;
-}
-
-/**
- * Product ids that have at least one active variant matching the size /
- * colour / in-stock filters. Returns null when none of those filters is
- * set (no restriction).
- */
-async function fetchVariantProductIds(
-  supabase: SupabaseClient,
-  filters: ShopFilters
-): Promise<string[] | null> {
-  if (filters.sizes.length === 0 && filters.colors.length === 0 && !filters.inStock) return null;
-
-  let query = supabase
-    .from('product_variants')
-    .select('product_id, size, color_name, inventory ( quantity, reserved )')
-    .eq('is_active', true);
-  if (filters.sizes.length) query = query.in('size', filters.sizes);
-  if (filters.colors.length) query = query.in('color_name', filters.colors);
-
-  const { data, error } = await query.limit(5000);
-  if (error || !data) return [];
-
-  const ids = new Set<string>();
-  for (const row of data as unknown as VariantRow[]) {
-    if (filters.inStock) {
-      const inv = Array.isArray(row.inventory) ? row.inventory[0] : row.inventory;
-      if (!inv || inv.quantity - inv.reserved <= 0) continue;
-    }
-    ids.add(row.product_id);
-  }
-  return Array.from(ids);
+/** Derived filters must use the same active variants and price as the displayed card. */
+function matchesDerivedFilters(product: Product, filters: ShopFilters): boolean {
+  if (!productMatchesPrice(product, filters.price)) return false;
+  if (!filters.sizes.length && !filters.colors.length && !filters.inStock) return true;
+  return product.variants.some((variant) =>
+    (!filters.sizes.length || filters.sizes.includes(variant.size)) &&
+    (!filters.colors.length || filters.colors.includes(variant.colorName)) &&
+    (!filters.inStock || variant.stock > 0)
+  );
 }
 
 export async function fetchShopProducts(
@@ -83,19 +57,13 @@ export async function fetchShopProducts(
     categoryIds = categories.filter((c) => slugs.has(c.slug)).map((c) => c.id);
   }
 
-  const [variantProductIds, fabricIds] = await Promise.all([
-    fetchVariantProductIds(supabase, filters),
-    filters.fabrics.length
-      ? supabase
-          .from('fabrics')
-          .select('id')
-          .in('name', filters.fabrics)
-          .then(({ data }) => (data ?? []).map((row: { id: string }) => row.id))
-      : Promise.resolve(null),
-  ]);
-
-  if (variantProductIds && variantProductIds.length === 0) return EMPTY;
-  if (fabricIds && fabricIds.length === 0) return EMPTY;
+  let fabricIds: string[] | null = null;
+  if (filters.fabrics.length) {
+    const { data, error } = await supabase.from('fabrics').select('id').in('name', filters.fabrics);
+    if (error) throw new Error('Unable to load shop filters.', { cause: error });
+    fabricIds = (data ?? []).map((row: { id: string }) => row.id);
+    if (!fabricIds.length) return EMPTY;
+  }
 
   let query = supabase
     .from('products')
@@ -109,14 +77,7 @@ export async function fetchShopProducts(
   if (filters.collection === 'new-arrivals') query = query.eq('is_new_arrival', true);
   if (filters.collection === 'best-sellers') query = query.eq('is_best_seller', true);
   if (filters.collection === 'featured') query = query.eq('is_featured', true);
-  if (variantProductIds) query = query.in('id', variantProductIds);
   if (fabricIds) query = query.in('fabric_id', fabricIds);
-
-  const bounds = getPriceBounds(filters.price);
-  if (bounds.gte !== undefined) query = query.gte('price', bounds.gte);
-  if (bounds.gt !== undefined) query = query.gt('price', bounds.gt);
-  if (bounds.lte !== undefined) query = query.lte('price', bounds.lte);
-  if (bounds.lt !== undefined) query = query.lt('price', bounds.lt);
 
   const term = safeSearchTerm(filters.q);
   if (term) {
@@ -125,17 +86,43 @@ export async function fetchShopProducts(
     );
   }
 
-  if (filters.sort === 'price-low-high') query = query.order('price', { ascending: true });
-  else if (filters.sort === 'price-high-low') query = query.order('price', { ascending: false });
   query = query.order('created_at', { ascending: false }).order('id', { ascending: true });
 
-  const { data, error, count } = await query.range(0, filters.limit - 1);
-  if (error || !data) return EMPTY;
+  const offset = ((filters.page ?? 1) - 1) * filters.limit;
+  const needsDerivedValues = filters.price !== 'all' || filters.inStock ||
+    filters.sizes.length > 0 || filters.colors.length > 0 || filters.sort !== 'newest';
 
-  return {
-    products: (data as unknown as ProductRow[]).map(mapProductRow),
-    total: count ?? data.length,
-  };
+  if (!needsDerivedValues) {
+    const { data, error, count } = await query.range(offset, offset + filters.limit - 1);
+    if (error?.code === 'PGRST103' && offset > 0) return { products: [], total: count ?? 0 };
+    if (error || !data) throw new Error('Unable to load the shop catalogue.', { cause: error });
+    return { products: (data as unknown as ProductRow[]).map(mapProductRow), total: count ?? data.length };
+  }
+
+  // The card price and matching stock are derived from joined active variants.
+  // Scan the already narrowed catalogue in bounded batches, then page the
+  // exact results. No entire catalogue is sent to the browser. A database
+  // view/index for these derived values would be a future scaling optimization.
+  const matches: Product[] = [];
+  const batchSize = 200;
+  let start = 0;
+  while (true) {
+    const { data, error, count } = await query.range(start, start + batchSize - 1);
+    if (error?.code === 'PGRST103' && start > 0) break;
+    if (error || !data) throw new Error('Unable to load the shop catalogue.', { cause: error });
+    if (!data.length) break;
+    for (const row of data as unknown as ProductRow[]) {
+      const product = mapProductRow(row);
+      if (matchesDerivedFilters(product, filters)) matches.push(product);
+    }
+    start += data.length;
+    if (count !== null && start >= count) break;
+  }
+
+  // Stable JS sort preserves the created_at / id tie-breaker from the DB.
+  if (filters.sort === 'price-low-high') matches.sort((a, b) => a.minPrice - b.minPrice);
+  if (filters.sort === 'price-high-low') matches.sort((a, b) => b.minPrice - a.minPrice);
+  return { products: matches.slice(offset, offset + filters.limit), total: matches.length };
 }
 
 /**
