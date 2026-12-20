@@ -1,4 +1,6 @@
 import { requireAdmin } from '@/lib/admin/auth';
+import HeroMediaManagementCard from '@/components/admin/banners/HeroMediaManagementCard';
+import { listBanners } from '@/lib/data/banners';
 import AudiencePanelsForm, { type AudiencePanelState } from '@/components/admin/homepage/AudiencePanelsForm';
 import HomepageSectionsTable from '@/components/admin/homepage/HomepageSectionsTable';
 import { getAudienceContent } from '@/lib/audience-content';
@@ -15,9 +17,10 @@ const PANELS: { audience: AudiencePanelState['audience']; label: string }[] = [
 
 export default async function AdminHomepagePage() {
   await requireAdmin();
-  const [{ data: sections, error }, panelImages] = await Promise.all([
+  const [{ data: sections, error }, panelImages, heroBanners] = await Promise.all([
     listHomepageSections(),
     getAudiencePanelImages(),
+    listBanners(),
   ]);
 
   const panels: AudiencePanelState[] = PANELS.map(({ audience, label }) => {
@@ -38,6 +41,8 @@ export default async function AdminHomepagePage() {
           Change the pictures, and control which sections appear on the homepage, their order, text and item counts.
         </p>
       </div>
+
+      <HeroMediaManagementCard banners={heroBanners.data} error={heroBanners.error} />
 
       <AudiencePanelsForm panels={panels} />
 

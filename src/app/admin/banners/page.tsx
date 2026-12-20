@@ -3,6 +3,7 @@ import Link from 'next/link';
 
 import { listBanners } from '@/lib/data/banners';
 import BannerTable from '@/components/admin/banners/BannerTable';
+import HeroMediaManagementCard from '@/components/admin/banners/HeroMediaManagementCard';
 
 export const metadata = { title: 'Banners' };
 
@@ -26,6 +27,8 @@ export default async function AdminBannersPage() {
           Add banner
         </Link>
       </div>
+
+      <HeroMediaManagementCard banners={banners} error={error} />
 
       <BannerTable rows={banners ?? []} error={error} />
     </div>

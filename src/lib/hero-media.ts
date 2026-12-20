@@ -61,3 +61,19 @@ export function validateHeroVideoFile(file: Pick<File, 'type' | 'size'>): string
   if (file.size > MAX_HERO_VIDEO_BYTES) return 'Choose a video up to 20 MB.';
   return null;
 }
+
+/** Same eligibility and priority as the published homepage banner lookup. */
+export function findActiveHeroBanner<T extends {
+  is_active: boolean;
+  starts_at: string | null;
+  ends_at: string | null;
+  sort_order: number;
+  created_at: string;
+}>(banners: readonly T[], now = Date.now()): T | null {
+  return banners
+    .filter((banner) => banner.is_active &&
+      (!banner.starts_at || Date.parse(banner.starts_at) <= now) &&
+      (!banner.ends_at || Date.parse(banner.ends_at) >= now))
+    .slice()
+    .sort((a, b) => a.sort_order - b.sort_order || Date.parse(b.created_at) - Date.parse(a.created_at))[0] ?? null;
+}

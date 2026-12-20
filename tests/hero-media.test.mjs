@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_HERO_POSTER, MAX_HERO_VIDEO_BYTES, isHeroVideoUrl, isHeroImageUrl, resolveHeroMedia, validateHeroVideoFile } from '../src/lib/hero-media.ts';
+import { DEFAULT_HERO_POSTER, MAX_HERO_VIDEO_BYTES, isHeroVideoUrl, isHeroImageUrl, resolveHeroMedia, validateHeroVideoFile, findActiveHeroBanner } from '../src/lib/hero-media.ts';
 
 const publicVideo = 'https://uipdsrgzqvwezkghxdih.supabase.co/storage/v1/object/public/hero-videos/banner/reel.mp4';
 const desktop = '/images/hero/hero-2.png';
@@ -35,4 +35,23 @@ test('upload rejects empty, oversized and unsupported files', () => {
   assert.ok(validateHeroVideoFile({ type: 'video/mp4', size: MAX_HERO_VIDEO_BYTES + 1 }));
   assert.ok(validateHeroVideoFile({ type: 'video/mp4', size: 0 }));
   assert.ok(validateHeroVideoFile({ type: 'text/html', size: 100 }));
+});
+
+
+test('admin hero entry selects the same active banner as storefront ordering', () => {
+  const now = Date.parse('2026-12-21T00:00:00Z');
+  const root = { is_active: true, starts_at: null, ends_at: null, sort_order: 2, created_at: '2026-12-01T00:00:00Z' };
+  const newest = { ...root, id: 'current', created_at: '2026-12-10T00:00:00Z' };
+  const candidates = [
+    { ...root, id: 'older' },
+    { ...root, id: 'inactive', is_active: false, sort_order: 0 },
+    { ...root, id: 'scheduled', starts_at: '2026-12-22T00:00:00Z', sort_order: 0 },
+    { ...root, id: 'expired', ends_at: '2026-12-20T00:00:00Z', sort_order: 0 },
+    { ...root, id: 'lower-priority', sort_order: 3 },
+    newest,
+  ];
+  assert.equal(findActiveHeroBanner(candidates, now)?.id, 'current');
+  assert.equal(findActiveHeroBanner([...candidates, { ...root, id: 'priority', sort_order: 1 }], now)?.id, 'priority');
+  assert.equal(findActiveHeroBanner(candidates.slice(1, 4), now), null);
+  assert.equal(findActiveHeroBanner([], now), null);
 });

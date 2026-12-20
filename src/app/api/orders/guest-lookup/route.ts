@@ -41,7 +41,7 @@ export async function POST(request: NextRequest) {
   const [{ data: items }, { data: returns }, { data: settings }] = await Promise.all([
     service
       .from('order_items')
-      .select('id, product_id, name, size, color_name, quantity')
+      .select('id, product_id, name, image_url, size, color_name, quantity')
       .eq('order_id', order.id),
     service
       .from('order_returns')
@@ -78,6 +78,7 @@ export async function POST(request: NextRequest) {
         id: i.id,
         productId: i.product_id,
         name: i.name,
+        imageUrl: i.image_url,
         size: i.size,
         colorName: i.color_name,
         quantity: i.quantity,

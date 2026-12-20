@@ -7,6 +7,9 @@ import { FormEvent, useEffect, useState } from 'react';
 import CancelOrderButton, { type CancelOutcome } from '@/components/account/CancelOrderButton';
 import ReturnRequestButton from '@/components/account/ReturnRequestButton';
 import GuestOrderLookup from '@/components/account/GuestOrderLookup';
+import OrderProductSummary, { OrderItemPhoto } from '@/components/account/OrderProductSummary';
+import { useOrderProductMedia } from '@/hooks/useOrderProductMedia';
+import { resolveOrderItemMedia } from '@/lib/order-product-media';
 import ReturnTimeline, { type CustomerReturn } from '@/components/account/ReturnTimeline';
 import { useAuth } from '@/hooks/useAuth';
 import {
@@ -35,7 +38,7 @@ type OrderRow = {
   shipping_provider: string | null;
   tracking_number: string | null;
   tracking_url: string | null;
-  order_items: { id: string; product_id: string | null; name: string; quantity: number; size: string | null; color_name: string | null }[];
+  order_items: { id: string; product_id: string | null; name: string; image_url: string | null; quantity: number; size: string | null; color_name: string | null }[];
 };
 
 type HistoryRow = { id: string; new_status: OrderStatus | null; notes: string | null; created_at: string };
@@ -69,7 +72,7 @@ function refundLine(order: Pick<OrderRow, 'status' | 'payment_status'>): string 
 }
 
 const SELECT =
-  'id, order_number, status, payment_status, total, placed_at, estimated_delivery_date, cancelled_at, cancel_reason, shipped_at, delivered_at, shipping_provider, tracking_number, tracking_url, order_items ( id, product_id, name, quantity, size, color_name )';
+  'id, order_number, status, payment_status, total, placed_at, estimated_delivery_date, cancelled_at, cancel_reason, shipped_at, delivered_at, shipping_provider, tracking_number, tracking_url, order_items ( id, product_id, name, image_url, quantity, size, color_name )';
 
 function fmt(date: string) {
   return new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(
@@ -84,7 +87,9 @@ export default function OrderTracker() {
   const params = useSearchParams();
   const requested = params.get('order')?.trim().toUpperCase() ?? '';
 
-  const [orders, setOrders] = useState<OrderRow[] | null>(null);
+  const [loadedOrders, setOrders] = useState<OrderRow[] | null>(null);
+  const [ordersOwnerId, setOrdersOwnerId] = useState<string | null>(null);
+  const orders = user && ordersOwnerId === user.id ? loadedOrders : null;
   const [history, setHistory] = useState<HistoryRow[]>([]);
   const [query, setQuery] = useState(requested);
   const [returns, setReturns] = useState<CustomerReturn[]>([]);
@@ -92,13 +97,20 @@ export default function OrderTracker() {
 
   useEffect(() => {
     if (!user) return;
+    let active = true;
     createClient()
       .from('orders')
       .select(SELECT)
       .eq('user_id', user.id)
       .order('placed_at', { ascending: false })
       .limit(20)
-      .then(({ data }) => setOrders((data ?? []) as unknown as OrderRow[]));
+      .then(({ data }) => {
+        if (active) {
+          setOrders((data ?? []) as unknown as OrderRow[]);
+          setOrdersOwnerId(user.id);
+        }
+      });
+    return () => { active = false; };
   }, [user]);
 
   const selected = orders?.find((o) => o.order_number.toUpperCase() === requested) ?? (requested ? null : orders?.[0] ?? null);
@@ -132,6 +144,7 @@ export default function OrderTracker() {
   }, []);
 
   const selectedId = selected?.id ?? null;
+  const productMedia = useOrderProductMedia((orders ?? []).flatMap((order) => order.order_items.map((item) => item.product_id)));
 
   function loadReturns(orderId: string) {
     return createClient()
@@ -231,19 +244,32 @@ export default function OrderTracker() {
         </form>
 
         <ul className="divide-y divide-beige overflow-hidden rounded-xl border border-beige bg-white">
-          {orders.map((order) => (
-            <li key={order.id}>
-              <Link
-                href={`/track-order?order=${order.order_number}`}
-                className={`block px-4 py-3 text-sm ${selected?.id === order.id ? 'bg-cream' : 'hover:bg-cream/60'}`}
-              >
-                <span className="font-medium text-charcoal">{order.order_number}</span>
-                <span className="mt-0.5 block text-xs capitalize text-ink-muted">
-                  {order.status.replace(/_/g, ' ')} · {formatPrice(order.total)}
-                </span>
-              </Link>
-            </li>
-          ))}
+          {orders.map((order) => {
+            const firstItem = order.order_items[0];
+            const firstMedia = firstItem ? resolveOrderItemMedia(firstItem.image_url, firstItem.product_id ? productMedia[firstItem.product_id] : undefined) : null;
+            return (
+              <li key={order.id}>
+                <Link
+                  href={`/track-order?order=${order.order_number}`}
+                  aria-current={selected?.id === order.id ? 'page' : undefined}
+                  className={`flex items-center gap-3 px-4 py-3 text-sm focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-maroon ${selected?.id === order.id ? 'bg-cream' : 'hover:bg-cream/60'}`}
+                >
+                  {firstItem && <OrderItemPhoto compact imageUrl={firstMedia?.imageUrl} />}
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium text-charcoal">{order.order_number}</span>
+                    {firstItem && (
+                      <span className="mt-0.5 block truncate text-xs text-charcoal">
+                        {firstItem.name}{order.order_items.length > 1 ? ` +${order.order_items.length - 1} more` : ''}
+                      </span>
+                    )}
+                    <span className="mt-0.5 block text-xs capitalize text-ink-muted">
+                      {order.status.replace(/_/g, ' ')} · {formatPrice(order.total)}
+                    </span>
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
         </ul>
       </aside>
 
@@ -261,6 +287,64 @@ export default function OrderTracker() {
             </div>
             <p className="font-subheading text-2xl font-semibold text-charcoal">{formatPrice(selected.total)}</p>
           </div>
+
+          {selected.order_items.length > 0 && (
+            <section className="mt-5 rounded-lg border border-beige p-3 sm:p-4" aria-label="Items in this order">
+              <h3 className="mb-3 text-xs font-semibold uppercase tracking-[0.2em] text-ink-muted">Items in this order</h3>
+              <ul className="divide-y divide-beige text-sm text-charcoal">
+                {selected.order_items.map((item) => {
+                  const itemReturns = returns.filter((r) => r.order_item_id === item.id);
+                  const hasOpen = itemReturns.some((r) => OPEN_RETURN_STATUSES.includes(r.status));
+                  const doneQty = itemReturns
+                    .filter((r) => r.status === 'refunded' || r.status === 'exchanged')
+                    .reduce((sum, r) => sum + r.quantity, 0);
+                  const canReturn =
+                    !hasOpen &&
+                    doneQty < item.quantity &&
+                    getReturnEligibility(
+                      {
+                        status: selected.status,
+                        payment_status: selected.payment_status,
+                        delivered_at: selected.delivered_at,
+                      },
+                      returnWindowDays
+                    ).ok;
+
+                  return (
+                    <li key={item.id} className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center">
+                      <OrderProductSummary
+                        name={item.name}
+                        size={item.size}
+                        colorName={item.color_name}
+                        quantity={item.quantity}
+                        imageUrl={item.image_url}
+                        product={item.product_id ? productMedia[item.product_id] : undefined}
+                      />
+                      {canReturn && (
+                        <span className="shrink-0 self-start sm:self-center">
+                          <ReturnRequestButton
+                            orderId={selected.id}
+                            orderNumber={selected.order_number}
+                            item={{
+                              id: item.id,
+                              productId: item.product_id,
+                              name: item.name,
+                              size: item.size,
+                              colorName: item.color_name,
+                              quantity: item.quantity - doneQty,
+                            }}
+                            onRequested={() => {
+                              loadReturns(selected.id).then(setReturns);
+                            }}
+                          />
+                        </span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
 
           {formatDeliveryPromise(selected.status, selected.estimated_delivery_date) && (
             <p className="mt-5 rounded-lg border border-gold/40 bg-gold/10 px-4 py-3 text-sm font-medium text-charcoal">
@@ -351,60 +435,7 @@ export default function OrderTracker() {
             itemNames={Object.fromEntries(selected.order_items.map((item) => [item.id, item.name]))}
           />
 
-          <div className="mt-8 border-t border-beige pt-5">
-            <p className="text-xs uppercase tracking-[0.2em] text-ink-muted">Items</p>
-            <ul className="mt-3 space-y-2 text-sm text-charcoal">
-              {selected.order_items.map((item) => {
-                const itemReturns = returns.filter((r) => r.order_item_id === item.id);
-                const hasOpen = itemReturns.some((r) => OPEN_RETURN_STATUSES.includes(r.status));
-                const doneQty = itemReturns
-                  .filter((r) => r.status === 'refunded' || r.status === 'exchanged')
-                  .reduce((sum, r) => sum + r.quantity, 0);
-                const canReturn =
-                  !hasOpen &&
-                  doneQty < item.quantity &&
-                  getReturnEligibility(
-                    {
-                      status: selected.status,
-                      payment_status: selected.payment_status,
-                      delivered_at: selected.delivered_at,
-                    },
-                    returnWindowDays
-                  ).ok;
 
-                return (
-                  <li key={item.id} className="flex flex-wrap items-center justify-between gap-3">
-                    <span>
-                      {item.name}
-                      {(item.size || item.color_name) && (
-                        <span className="text-ink-muted"> · {[item.size, item.color_name].filter(Boolean).join(' / ')}</span>
-                      )}
-                    </span>
-                    <span className="flex items-center gap-3">
-                      <span className="text-ink-soft">× {item.quantity}</span>
-                      {canReturn && (
-                        <ReturnRequestButton
-                          orderId={selected.id}
-                          orderNumber={selected.order_number}
-                          item={{
-                            id: item.id,
-                            productId: item.product_id,
-                            name: item.name,
-                            size: item.size,
-                            colorName: item.color_name,
-                            quantity: item.quantity - doneQty,
-                          }}
-                          onRequested={() => {
-                            loadReturns(selected.id).then(setReturns);
-                          }}
-                        />
-                      )}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
         </article>
       )}
     </div>

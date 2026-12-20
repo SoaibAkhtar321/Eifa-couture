@@ -12,6 +12,8 @@
 
 import { FormEvent, useState } from 'react';
 
+import OrderProductSummary from '@/components/account/OrderProductSummary';
+import { useOrderProductMedia } from '@/hooks/useOrderProductMedia';
 import ReturnRequestButton from '@/components/account/ReturnRequestButton';
 import ReturnTimeline, { type CustomerReturn } from '@/components/account/ReturnTimeline';
 import { ORDER_STATUS_LABEL, OPEN_RETURN_STATUSES } from '@/lib/order-policy';
@@ -20,6 +22,7 @@ import type { OrderStatus } from '@/types/database';
 interface GuestItem {
   id: string;
   productId: string | null;
+  imageUrl?: string | null;
   name: string;
   size: string | null;
   colorName: string | null;
@@ -73,6 +76,7 @@ export default function GuestOrderLookup() {
     }
   }
 
+  const productMedia = useOrderProductMedia((result?.order.items ?? []).map((item) => item.productId));
   const itemNames: Record<string, string> = Object.fromEntries(
     (result?.order.items ?? []).map((i) => [i.id, i.name])
   );
@@ -143,15 +147,15 @@ export default function GuestOrderLookup() {
               const canReturn = result.order.canRequestReturn && !hasOpen && doneQty < item.quantity;
 
               return (
-                <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
-                  <div>
-                    <p className="text-sm text-charcoal">
-                      {item.name} × {item.quantity}
-                    </p>
-                    <p className="text-xs text-ink-muted">
-                      {[item.size, item.colorName].filter(Boolean).join(' / ')}
-                    </p>
-                  </div>
+                <div key={item.id} className="flex flex-col items-stretch gap-3 p-3">
+                  <OrderProductSummary
+                    name={item.name}
+                    size={item.size}
+                    colorName={item.colorName}
+                    quantity={item.quantity}
+                    imageUrl={item.imageUrl}
+                    product={item.productId ? productMedia[item.productId] : undefined}
+                  />
                   {canReturn && (
                     <ReturnRequestButton
                       orderId=""

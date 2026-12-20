@@ -10,7 +10,8 @@ import { createBanner, updateBanner, type BannerInput } from '@/lib/admin/banner
 import { uploadBannerImage, type BannerImageVariant } from '@/lib/admin/banners-storage';
 import BannerPreview from './BannerPreview';
 import type { DbBanner } from '@/types/database';
-import { DEFAULT_HERO_POSTER, type HeroMediaMode } from '@/lib/hero-media';
+import { DEFAULT_HERO_POSTER } from '@/lib/hero-media';
+import HeroMediaControls from './HeroMediaControls';
 import { uploadHeroVideo } from '@/lib/admin/hero-video-storage';
 
 interface BannerFormProps {
@@ -86,7 +87,7 @@ export default function BannerForm({ banner }: BannerFormProps) {
   const [uploading, setUploading] = useState<BannerImageVariant | 'video' | null>(null);
   const desktopInputRef = useRef<HTMLInputElement>(null);
   const mobileInputRef = useRef<HTMLInputElement>(null);
-  const videoInputRef = useRef<HTMLInputElement>(null);
+  const [videoUploadError, setVideoUploadError] = useState<string | null>(null);
 
   function setField<K extends keyof BannerFormValues>(key: K, value: BannerFormValues[K]) {
     setValues((prev) => ({ ...prev, [key]: value }));
@@ -116,17 +117,17 @@ export default function BannerForm({ banner }: BannerFormProps) {
   async function handleVideoSelected(file: File | undefined) {
     if (!file) return;
     setUploading('video');
-    setFormError(null);
+    setVideoUploadError(null);
     try {
       const { url, error } = await uploadHeroVideo(bannerId, file);
       if (error || !url) {
-        setFormError(error ?? 'Video upload failed.');
+        setVideoUploadError(error ?? 'Video upload failed.');
         return;
       }
-      setField('video_url', url);
+      setValues((prev) => ({ ...prev, video_url: url, hero_media_mode: 'video' }));
       setFieldErrors((prev) => ({ ...prev, video_url: '' }));
     } catch {
-      setFormError('Video upload failed. Please try again.');
+      setVideoUploadError('Video upload failed. Please try again.');
     } finally {
       setUploading(null);
     }
@@ -189,6 +190,75 @@ export default function BannerForm({ banner }: BannerFormProps) {
     <form onSubmit={handleSubmit} className="space-y-8">
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
+          <section id="hero-media" aria-labelledby="hero-media-title" className="scroll-mt-24 rounded-lg border border-charcoal/10 bg-ivory p-6 space-y-5">
+            <h2 id="hero-media-title" className="font-heading text-xl text-maroon">Hero image &amp; video</h2>
+            <HeroMediaControls
+              mode={values.hero_media_mode}
+              videoUrl={values.video_url}
+              disabled={isSaving || uploading !== null}
+              uploading={uploading === 'video'}
+              uploadError={videoUploadError}
+              videoUrlError={fieldErrors.video_url}
+              onModeChange={(mode) => setField('hero_media_mode', mode)}
+              onUpload={(file) => { void handleVideoSelected(file); }}
+              onVideoUrlChange={(url) => setField('video_url', url)}
+            />
+            <h3 className="text-sm font-medium text-charcoal">Images and video posters</h3>
+            <p className="text-xs text-ink-muted">These images are used in custom image mode and as fallback posters for a video.</p>
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-ink-soft">
+                  Desktop image / poster <span className="text-maroon">*</span>
+                </p>
+                {values.image_url && (
+                  <div className="relative aspect-video overflow-hidden rounded-md border border-charcoal/10">
+                    <Image src={values.image_url} alt="Desktop banner" fill className="object-cover" />
+                  </div>
+                )}
+                <label className="block cursor-pointer rounded-md border border-maroon/30 px-4 py-2 text-center text-sm font-medium text-maroon transition hover:bg-maroon/5">
+                  {uploading === 'desktop' ? 'Uploading…' : values.image_url ? 'Replace image' : 'Upload image'}
+                  <input
+                    ref={desktopInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={uploading !== null}
+                    onChange={(e) => {
+                      void handleImageSelected(e.target.files?.[0], 'desktop');
+                      if (desktopInputRef.current) desktopInputRef.current.value = '';
+                    }}
+                    className="hidden"
+                  />
+                </label>
+                {fieldErrors.image_url && <p className="text-xs text-red-600">{fieldErrors.image_url}</p>}
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-ink-soft">Mobile image / poster</p>
+                {values.mobile_image_url && (
+                  <div className="relative aspect-[9/16] max-h-48 overflow-hidden rounded-md border border-charcoal/10">
+                    <Image src={values.mobile_image_url} alt="Mobile banner" fill className="object-cover" />
+                  </div>
+                )}
+                <label className="block cursor-pointer rounded-md border border-charcoal/20 px-4 py-2 text-center text-sm font-medium text-ink-soft transition hover:bg-charcoal/5">
+                  {uploading === 'mobile' ? 'Uploading…' : values.mobile_image_url ? 'Replace image' : 'Upload image'}
+                  <input
+                    ref={mobileInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={uploading !== null}
+                    onChange={(e) => {
+                      void handleImageSelected(e.target.files?.[0], 'mobile');
+                      if (mobileInputRef.current) mobileInputRef.current.value = '';
+                    }}
+                    className="hidden"
+                  />
+                </label>
+                <p className="text-xs text-ink-muted">Optional — falls back to the desktop image if omitted.</p>
+              </div>
+            </div>
+
+          </section>
+
           <div className="rounded-lg border border-charcoal/10 bg-ivory p-6 space-y-4">
             <TextField
               label="Title"
@@ -235,99 +305,6 @@ export default function BannerForm({ banner }: BannerFormProps) {
                 hint="A page like /shop or a full https:// link"
               />
             </div>
-          </div>
-
-          <div className="rounded-lg border border-charcoal/10 bg-ivory p-6 space-y-5">
-            <h2 className="text-sm font-medium text-charcoal">Hero media</h2>
-            <label className="block space-y-2 text-sm font-medium text-charcoal">
-              Media format
-              <select value={values.hero_media_mode} onChange={(e) => setField('hero_media_mode', e.target.value as HeroMediaMode)}
-                disabled={isSaving || uploading !== null}
-                className="block w-full rounded-md border border-charcoal/20 bg-ivory px-3 py-2 text-sm">
-                <option value="slideshow">Current slideshow (default)</option>
-                <option value="image">Custom image</option>
-                <option value="video">Vertical video (9:16)</option>
-              </select>
-            </label>
-            <p className="text-xs text-ink-muted">
-              {values.hero_media_mode === 'slideshow' ? 'Keep the original hero photos. Uploaded images and videos are retained for later use.' :
-                values.hero_media_mode === 'video' ? 'The images below act as the poster and fallback for the video.' : 'The chosen desktop and mobile images replace the original slideshow.'}
-            </p>
-
-            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-              <div className="space-y-2">
-                <p className="text-xs font-medium text-ink-soft">
-                  Desktop image <span className="text-maroon">*</span>
-                </p>
-                {values.image_url && (
-                  <div className="relative aspect-video overflow-hidden rounded-md border border-charcoal/10">
-                    <Image src={values.image_url} alt="Desktop banner" fill className="object-cover" />
-                  </div>
-                )}
-                <label className="block cursor-pointer rounded-md border border-maroon/30 px-4 py-2 text-center text-sm font-medium text-maroon transition hover:bg-maroon/5">
-                  {uploading === 'desktop' ? 'Uploading…' : values.image_url ? 'Replace image' : 'Upload image'}
-                  <input
-                    ref={desktopInputRef}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    disabled={uploading !== null}
-                    onChange={(e) => {
-                      void handleImageSelected(e.target.files?.[0], 'desktop');
-                      if (desktopInputRef.current) desktopInputRef.current.value = '';
-                    }}
-                    className="hidden"
-                  />
-                </label>
-                {fieldErrors.image_url && <p className="text-xs text-red-600">{fieldErrors.image_url}</p>}
-              </div>
-
-              <div className="space-y-2">
-                <p className="text-xs font-medium text-ink-soft">Mobile image</p>
-                {values.mobile_image_url && (
-                  <div className="relative aspect-[9/16] max-h-48 overflow-hidden rounded-md border border-charcoal/10">
-                    <Image src={values.mobile_image_url} alt="Mobile banner" fill className="object-cover" />
-                  </div>
-                )}
-                <label className="block cursor-pointer rounded-md border border-charcoal/20 px-4 py-2 text-center text-sm font-medium text-ink-soft transition hover:bg-charcoal/5">
-                  {uploading === 'mobile' ? 'Uploading…' : values.mobile_image_url ? 'Replace image' : 'Upload image'}
-                  <input
-                    ref={mobileInputRef}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    disabled={uploading !== null}
-                    onChange={(e) => {
-                      void handleImageSelected(e.target.files?.[0], 'mobile');
-                      if (mobileInputRef.current) mobileInputRef.current.value = '';
-                    }}
-                    className="hidden"
-                  />
-                </label>
-                <p className="text-xs text-ink-muted">Optional — falls back to the desktop image if omitted.</p>
-              </div>
-            </div>
-
-            {values.hero_media_mode === 'video' && (
-              <div className="space-y-3 border-t border-charcoal/10 pt-4">
-                <button type="button" onClick={() => videoInputRef.current?.click()} disabled={uploading !== null || isSaving}
-                  className="block w-full rounded-md border border-maroon/30 px-4 py-2 text-center text-sm font-medium text-maroon transition hover:bg-maroon/5 disabled:opacity-50">
-                  {uploading === 'video' ? 'Uploading video…' : values.video_url ? 'Replace video' : 'Upload video'}
-                </button>
-                <input ref={videoInputRef} type="file" accept="video/mp4,video/webm" className="hidden"
-                  aria-label="Select hero video" disabled={uploading !== null || isSaving}
-                  onChange={(e) => {
-                    void handleVideoSelected(e.target.files?.[0]);
-                    if (videoInputRef.current) videoInputRef.current.value = '';
-                  }} />
-                <p className="text-xs text-ink-muted">Use a 9:16 reel (1080 × 1920 recommended), MP4 or WebM, up to 20 MB. Short compressed clips work best.</p>
-                <TextField
-                  label="Or use a public Supabase video URL"
-                  value={values.video_url ?? ''}
-                  onChange={(e) => setField('video_url', e.target.value || null)}
-                  error={fieldErrors.video_url}
-                  hint="Direct MP4/WebM file, not a social media page. The video plays muted with a pause control."
-                />
-              </div>
-            )}
           </div>
 
           <div className="space-y-3">
