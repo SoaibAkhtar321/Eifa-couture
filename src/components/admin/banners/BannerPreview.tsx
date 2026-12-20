@@ -38,11 +38,18 @@ export default function BannerPreview({ title, subtitle, imageUrl, mobileImageUr
           ) : (
             <HeroPoster key={activeImage} image={activeImage} mobileImage={activeImage} alt={title || 'Hero preview'} contain={isVideo} />
           )}
+          {isVideo && viewport === 'mobile' && (
+            <div className="absolute inset-x-3 top-3 z-10 flex justify-center">
+              <span className="inline-flex min-h-11 max-w-full items-center justify-center rounded-full bg-gold px-5 py-2 text-center text-[11px] font-semibold uppercase leading-snug tracking-[0.10em] text-espresso shadow-[0_4px_18px_rgba(0,0,0,0.25)]">
+                {ctaLabel || 'Shop New Arrivals'}
+              </span>
+            </div>
+          )}
         </div>
         <div className={`space-y-3 ${viewport === 'mobile' ? 'text-center' : ''}`}>
           <p className="font-heading text-xl leading-tight text-ivory">{title || 'Lucknow’s heritage, woven in silk.'}</p>
           {subtitle && <p className="text-xs leading-relaxed text-ivory/80">{subtitle}</p>}
-          <span className="inline-block rounded-full bg-gold px-4 py-2 text-[10px] font-medium uppercase text-espresso">{ctaLabel || 'Shop New Arrivals'}</span>
+          {!(isVideo && viewport === 'mobile') && <span className="inline-block rounded-full bg-gold px-4 py-2 text-[10px] font-medium uppercase text-espresso">{ctaLabel || 'Shop New Arrivals'}</span>}
         </div>
       </div>
       {mediaMode === 'slideshow' && <p className="text-xs text-ink-muted">Preview shows the first photo of the original slideshow.</p>}

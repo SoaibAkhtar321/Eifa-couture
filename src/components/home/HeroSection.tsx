@@ -142,6 +142,19 @@ export default function HeroSection({
             </motion.div>
             )}
 
+            {/* Keep the browser's primary action visible before scrolling through a reel.
+                Desktop keeps the original editorial text-side CTA. */}
+            {isVideo && (
+              <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex justify-center lg:hidden">
+                <Link
+                  href={banner?.link_url || '/shop?collection=new-arrivals'}
+                  className="pointer-events-auto inline-flex min-h-11 max-w-full items-center justify-center rounded-full bg-gold px-5 py-2 text-center text-[11px] font-semibold uppercase leading-snug tracking-[0.10em] text-espresso shadow-[0_4px_18px_rgba(0,0,0,0.25)] transition-colors hover:bg-gold-light focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ivory"
+                >
+                  {banner?.cta_label || 'Shop New Arrivals'}
+                </Link>
+              </div>
+            )}
+
             {!isVideo && <span className="absolute left-3 top-3 rounded-full bg-espresso/70 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-gold-light backdrop-blur sm:hidden">
               ✦ Since 1998 · Lucknow
             </span>}
@@ -229,7 +242,7 @@ export default function HeroSection({
               'For over two decades our family atelier has worked with Lucknow’s master karigars — hand-embroidering Chikankari on pure silk, chanderi and fine cotton. Sarees, kurtas, dupattas and silk accessories, made the slow, honest way.'}
           </motion.p>
 
-          <motion.div className="mt-4 lg:mt-7">
+          <motion.div className={isVideo ? 'hidden lg:mt-7 lg:block' : 'mt-4 lg:mt-7'}>
             <Link
               href={banner?.link_url || '/shop?collection=new-arrivals'}
               className="inline-flex min-h-12 items-center rounded-full bg-gold px-7 text-[11px] font-semibold uppercase tracking-[0.18em] text-espresso shadow-[0_10px_30px_rgba(200,165,72,0.35)] transition-colors hover:bg-gold-light lg:min-h-12 lg:px-7"
