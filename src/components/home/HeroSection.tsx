@@ -31,7 +31,7 @@ const LOOKS = [
 
 const STATS = [
   { value: '1998', label: 'Family atelier' },
-  { value: '50+', label: 'Master karigars' },
+  { value: '1,000+', label: 'Karigars' },
   { value: '36', label: 'Hand stitches' },
   { value: 'All India', label: 'Delivery' },
 ];

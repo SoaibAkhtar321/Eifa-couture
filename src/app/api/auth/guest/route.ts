@@ -48,8 +48,23 @@ export async function POST(request: NextRequest) {
   const { data, error } = await supabase.auth.signInAnonymously(captchaToken ? { options: { captchaToken } } : undefined);
 
   if (error || !data.session) {
+    // Log the real reason (visible in Cloudflare -> Workers -> Observability) instead of
+    // swallowing it. Typical codes: anonymous_provider_disabled (turn on "Allow anonymous
+    // sign-ins" in Supabase), captcha_failed (CAPTCHA is on in Supabase but no Turnstile
+    // token was sent), over_request_rate_limit / over_email_send_rate_limit.
+    console.error('[guest-session] signInAnonymously failed', {
+      code: error?.code,
+      status: error?.status,
+      message: error?.message,
+      hasSession: Boolean(data?.session),
+    });
     return NextResponse.json(
-      { error: { message: 'Guest checkout is unavailable right now. Please sign in or try again.' } },
+      {
+        error: {
+          message: 'Guest checkout is unavailable right now. Please sign in or try again.',
+          code: error?.code ?? 'no_session',
+        },
+      },
       { status: 503 }
     );
   }
