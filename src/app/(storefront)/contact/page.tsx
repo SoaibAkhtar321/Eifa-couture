@@ -59,7 +59,7 @@ export default function ContactPage() {
             </nav>
 
             <div className="max-w-2xl">
-              <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.3em] text-gold sm:text-xs">
+              <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.3em] text-gold-deep sm:text-xs">
                 Get In Touch
               </span>
 
@@ -93,7 +93,7 @@ export default function ContactPage() {
 
                   <a
                     href={card.href}
-                    className="mt-5 inline-flex font-body text-xs uppercase tracking-[0.2em] text-maroon transition-colors hover:text-gold"
+                    className="mt-5 inline-flex font-body text-xs uppercase tracking-[0.2em] text-maroon transition-colors hover:text-gold-deep"
                     target={card.href.startsWith('http') ? '_blank' : undefined}
                     rel={
                       card.href.startsWith('http') ? 'noopener noreferrer' : undefined
@@ -111,7 +111,7 @@ export default function ContactPage() {
           <div className="luxury-container">
             <div className="grid gap-10 lg:grid-cols-[0.9fr_1.1fr] lg:gap-14">
               <div>
-                <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.3em] text-gold sm:text-xs">
+                <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.3em] text-gold-deep sm:text-xs">
                   Enquiry Form
                 </span>
 
@@ -125,7 +125,7 @@ export default function ContactPage() {
                 </p>
 
                 <div className="mt-7 border border-beige bg-white p-5">
-                  <p className="font-body text-[10px] uppercase tracking-[0.24em] text-gold">
+                  <p className="font-body text-[10px] uppercase tracking-[0.24em] text-gold-deep">
                     We Can Help With
                   </p>
 
@@ -142,7 +142,7 @@ export default function ContactPage() {
                 </div>
 
                 <div className="mt-5 space-y-5 border border-beige bg-white p-5 sm:p-7 lg:p-8">
-                  <p className="font-body text-[10px] uppercase tracking-[0.24em] text-gold">Reach Us Directly</p>
+                  <p className="font-body text-[10px] uppercase tracking-[0.24em] text-gold-deep">Reach Us Directly</p>
 
                   <dl className="space-y-4 text-sm leading-7 text-charcoal">
                     <div>
@@ -196,7 +196,7 @@ export default function ContactPage() {
               We Can Help You Choose The Right Piece
             </h2>
 
-            <p className="mx-auto mt-5 max-w-xl text-sm leading-7 text-white/65 sm:text-base sm:leading-8">
+            <p className="mx-auto mt-5 max-w-xl text-sm leading-7 text-ivory sm:text-base sm:leading-8">
               Explore our handcrafted collection or reach out for product and
               size guidance.
             </p>

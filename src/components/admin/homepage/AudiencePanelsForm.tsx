@@ -66,8 +66,8 @@ function PanelCard({ panel }: { panel: AudiencePanelState }) {
   return (
     <div className="space-y-3 rounded-lg border border-charcoal/10 bg-ivory p-4">
       <h3 className="font-heading text-base text-maroon">{panel.label}</h3>
-      <div className="relative aspect-[4/5] overflow-hidden rounded-md bg-beige/50">
-        <Image src={image} alt={`${panel.label} panel picture`} fill sizes="(max-width: 768px) 100vw, 320px" className="object-cover" />
+      <div className="relative aspect-[5/4] overflow-hidden rounded-md bg-beige/50">
+        <Image src={image} alt={`${panel.label} panel picture`} fill sizes="(max-width: 768px) 100vw, 320px" className="object-contain" />
       </div>
       <p className="text-xs text-ink-muted">{isCustom ? 'Your picture is showing.' : 'The standard picture is showing.'}</p>
       <div className="flex flex-col gap-2 sm:flex-row">
@@ -77,7 +77,7 @@ function PanelCard({ panel }: { panel: AudiencePanelState }) {
           onClick={() => inputRef.current?.click()}
           className="min-h-[48px] flex-1 rounded-lg bg-maroon px-4 text-sm font-medium text-ivory hover:bg-maroon/90 disabled:opacity-50"
         >
-          {busy ? 'Please wait…' : 'Change picture'}
+          {busy ? 'Please wait…' : 'Upload photo'}
         </button>
         {isCustom && (
           <button
@@ -86,7 +86,7 @@ function PanelCard({ panel }: { panel: AudiencePanelState }) {
             onClick={handleReset}
             className="min-h-[48px] rounded-lg border border-charcoal/25 px-4 text-sm font-medium text-charcoal hover:bg-charcoal/5 disabled:opacity-50"
           >
-            Use standard
+            Restore original photo
           </button>
         )}
       </div>
@@ -96,7 +96,12 @@ function PanelCard({ panel }: { panel: AudiencePanelState }) {
         accept="image/jpeg,image/png,image/webp"
         className="hidden"
         aria-label={`Choose a new ${panel.label} picture`}
-        onChange={(e) => handleFile(e.target.files?.[0])}
+        disabled={busy}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          void handleFile(file);
+        }}
       />
     </div>
   );
@@ -107,11 +112,10 @@ export default function AudiencePanelsForm({ panels }: { panels: AudiencePanelSt
     <section aria-labelledby="panels-heading" className="space-y-4">
       <div>
         <h2 id="panels-heading" className="font-heading text-xl text-maroon">
-          Women, Men and Accessories pictures
+          Collection banner photos
         </h2>
         <p className="mt-1 text-sm text-ink-soft">
-          These pictures appear on the homepage and on each section&apos;s own page. JPEG, PNG or WebP, up to 5MB. A
-          tall, portrait photo works best.
+          Upload a photo for Women, Men or Accessories. It updates both the homepage and the collection page. JPG, PNG or WebP, up to 5 MB. The full photo stays visible.
         </p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

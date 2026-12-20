@@ -70,9 +70,9 @@ export default function ImageDropzone({ files, minimum, onChange, error }: Image
           onClick={() => inputRef.current?.click()}
           className="min-h-[48px] rounded-lg bg-maroon px-6 text-sm font-medium text-ivory hover:bg-maroon/90"
         >
-          Choose photos
+          Upload photos
         </button>
-        <p className="text-xs text-ink-muted">JPEG, PNG or WebP, up to 5MB each. The first photo is the main photo.</p>
+        <p className="text-xs text-ink-muted">JPG, PNG or WebP · up to 5 MB each. Add all photos together.</p>
         <input
           ref={inputRef}
           type="file"
@@ -85,7 +85,7 @@ export default function ImageDropzone({ files, minimum, onChange, error }: Image
       </div>
 
       {minimum !== undefined && <PhotoCounter count={files.length} minimum={minimum} />}
-      {error && <p className="text-xs text-red-600">{error}</p>}
+      {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
       {problems.length > 0 && (
         <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
           {problems.map((p) => (
@@ -107,8 +107,10 @@ export default function ImageDropzone({ files, minimum, onChange, error }: Image
                   </span>
                 )}
               </div>
-              <div className="flex items-center justify-between gap-1 p-1">
-                <div className="flex">
+              {index !== 0 && <button type="button" onClick={() => move(index, 0)}
+                className="min-h-10 w-full border-b border-charcoal/15 px-2 text-xs font-semibold text-maroon hover:bg-maroon/5">Make main photo</button>}
+              <div className="flex flex-wrap items-center justify-between gap-1 p-1">
+                <div className="flex flex-wrap">
                   <button
                     type="button"
                     onClick={() => move(index, index - 1)}

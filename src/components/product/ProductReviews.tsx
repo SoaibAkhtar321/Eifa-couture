@@ -128,7 +128,7 @@ export default function ProductReviews({ product }: ProductReviewsProps) {
       <div className="luxury-container">
         <div className="grid gap-8 lg:grid-cols-[0.85fr_1.15fr] lg:gap-12">
           <div>
-            <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.3em] text-gold sm:text-xs">
+            <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.3em] text-gold-deep sm:text-xs">
               Customer Reviews
             </span>
             <h2 className="font-heading text-4xl leading-tight text-charcoal sm:text-5xl">Ratings & Reviews</h2>
@@ -140,14 +140,14 @@ export default function ProductReviews({ product }: ProductReviewsProps) {
                     <span className="font-heading text-6xl leading-none text-maroon">{summary.averageRating}</span>
                     <span className="pb-2 text-sm uppercase tracking-[0.2em] text-ink-muted">/ 5</span>
                   </div>
-                  <p className="mt-3 text-2xl leading-none text-gold">{getStars(summary.averageRating)}</p>
+                  <p className="mt-3 text-2xl leading-none text-gold-deep">{getStars(summary.averageRating)}</p>
                   <p className="mt-4 text-sm leading-7 text-ink-muted">
                     Based on {summary.reviewCount} {summary.reviewCount === 1 ? 'review' : 'reviews'}.
                   </p>
                 </>
               ) : (
                 <>
-                  <p className="text-2xl leading-none text-gold">☆☆☆☆☆</p>
+                  <p className="text-2xl leading-none text-gold-deep">☆☆☆☆☆</p>
                   <h3 className="mt-4 font-heading text-3xl text-charcoal">No reviews yet</h3>
                   <p className="mt-3 text-sm leading-7 text-ink-muted">Be the first to review this piece.</p>
                 </>
@@ -175,7 +175,7 @@ export default function ProductReviews({ product }: ProductReviewsProps) {
                         key={value}
                         type="button"
                         onClick={() => setRating(value)}
-                        className={`text-3xl leading-none transition-colors ${value <= rating ? 'text-gold' : 'text-charcoal/20'}`}
+                        className={`text-3xl leading-none transition-colors ${value <= rating ? 'text-gold-deep' : 'text-ink-muted'}`}
                         aria-label={`${value} star rating`}
                         aria-pressed={value === rating}
                       >
@@ -229,7 +229,7 @@ export default function ProductReviews({ product }: ProductReviewsProps) {
           </div>
 
           <div>
-            <p className="text-xs uppercase tracking-[0.26em] text-gold">Review List</p>
+            <p className="text-xs uppercase tracking-[0.26em] text-gold-deep">Review List</p>
             <h3 className="mb-5 mt-2 font-heading text-3xl text-charcoal">What Customers Say</h3>
 
             {reviews === null ? (
@@ -248,7 +248,7 @@ export default function ProductReviews({ product }: ProductReviewsProps) {
                   <article key={review.id} className="border border-beige bg-white p-5 sm:p-6">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                       <div>
-                        <p className="text-xl leading-none text-gold" aria-label={`${review.rating} out of 5`}>
+                        <p className="text-xl leading-none text-gold-deep" aria-label={`${review.rating} out of 5`}>
                           {getStars(review.rating)}
                         </p>
                         {review.title && <h4 className="mt-3 font-heading text-2xl text-charcoal">{review.title}</h4>}

@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { TextField, TextareaField, SelectField, NumberField, ToggleField } from '@/components/admin/FormField';
 import ConfirmDialog from '@/components/admin/ui/ConfirmDialog';
@@ -63,7 +63,7 @@ const emptyValues: ProductFormValues = {
   allow_backorders: false,
 };
 
-const cardClass = 'rounded-lg border border-charcoal/10 bg-ivory p-5 sm:p-6 space-y-4';
+const cardClass = 'rounded-xl border border-charcoal/15 bg-ivory p-4 sm:p-6 space-y-4';
 
 function parseMoney(input: string): number | null {
   const trimmed = input.trim();
@@ -132,6 +132,19 @@ export default function ProductForm({ product, categories, fabrics }: ProductFor
   const [isSaving, setIsSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const optionalRef = useRef<HTMLDetailsElement>(null);
+  const advancedRef = useRef<HTMLDetailsElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  function revealErrors(errors: Record<string, string>) {
+    if (['short_description'].some((key) => errors[key]) && optionalRef.current) optionalRef.current.open = true;
+    if (['slug', 'sku', 'seo_title', 'seo_description', 'seo_keywords', 'tags', 'product_type'].some((key) => errors[key]) && advancedRef.current) advancedRef.current.open = true;
+    requestAnimationFrame(() => {
+      const invalid = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"], [role="alert"]');
+      invalid?.scrollIntoView({ behavior: 'auto', block: 'center' });
+      if (invalid?.matches('input, select, textarea')) invalid.focus({ preventScroll: true });
+    });
+  }
 
   function setField<K extends keyof ProductFormValues>(key: K, value: ProductFormValues[K]) {
     setValues((prev) => ({ ...prev, [key]: value }));
@@ -200,6 +213,7 @@ export default function ProductForm({ product, categories, fabrics }: ProductFor
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) {
       setFormError('Please fix the highlighted fields.');
+      revealErrors(errors);
       return null;
     }
     return { full: full as number, discounted };
@@ -215,6 +229,7 @@ export default function ProductForm({ product, categories, fabrics }: ProductFor
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (isSaving) return;
     setFormError(null);
 
     const prices = validateEssentials();
@@ -289,6 +304,7 @@ export default function ProductForm({ product, categories, fabrics }: ProductFor
       });
       setFieldErrors(errors);
       setFormError(parsed.error.issues[0]?.message ?? 'Please check the form.');
+      revealErrors(errors);
       setIsSaving(false);
       return;
     }
@@ -323,11 +339,12 @@ export default function ProductForm({ product, categories, fabrics }: ProductFor
   const isVariantProduct = values.product_type === 'variant';
 
   return (
-    <form onSubmit={handleSubmit} className="mx-auto max-w-3xl space-y-6 pb-28" noValidate>
-      {/* ---------- 1. The basics ---------- */}
+    <form ref={formRef} onSubmit={handleSubmit} className="mx-auto max-w-4xl space-y-5 pb-28" noValidate>
+      <p className="text-sm text-ink-muted">Add the details, choose photos and save. Optional settings are below.</p>
+      {/* ---------- 1. Product details ---------- */}
       <section className={cardClass} aria-labelledby="basics-heading">
         <h2 id="basics-heading" className="font-heading text-lg text-maroon">
-          The basics
+          Product details
         </h2>
         <TextField
           label="Product name"
@@ -337,6 +354,7 @@ export default function ProductForm({ product, categories, fabrics }: ProductFor
           placeholder="e.g. Ivory Chikankari Kurta"
           required
         />
+        <div className="grid gap-4 sm:grid-cols-2">
         <SelectField
           label="Who is it for?"
           placeholder="Select Women, Men or Accessories"
@@ -357,6 +375,18 @@ export default function ProductForm({ product, categories, fabrics }: ProductFor
           disabled={values.audience === null}
           required
         />
+        </div>
+        <TextareaField
+          label="Description (optional)"
+          value={values.description}
+          onChange={(e) => setField('description', e.target.value)}
+          error={fieldErrors.description}
+          placeholder="Describe the fabric, embroidery, fit and care instructions."
+          rows={3}
+        />
+        <SelectField label="Fabric (optional)"
+          value={values.fabric_id ?? ''} onChange={(e) => setField('fabric_id', e.target.value || null)}
+          options={[{ value: '', label: 'Not specified' }, ...fabrics.map((f) => ({ value: f.id, label: f.name }))]} />
       </section>
 
       {/* ---------- 2. Photos ---------- */}
@@ -370,12 +400,12 @@ export default function ProductForm({ product, categories, fabrics }: ProductFor
             productId={product.id}
             images={images.filter((img) => !img.variant_id)}
             onChange={(updated) => setImages([...images.filter((img) => img.variant_id), ...updated])}
-            title="Product photos"
+            title="Manage photos"
             emptyMessage="No photos yet. Drag photos here or choose them to upload."
             minimum={MIN_PRODUCT_IMAGES}
             protectMinimum={product.is_active}
           />
-          {fieldErrors.photos && <p className="text-xs text-red-600">{fieldErrors.photos}</p>}
+          {fieldErrors.photos && <p role="alert" className="text-sm text-red-800">{fieldErrors.photos}</p>}
           </>
         ) : (
           <ImageDropzone files={photos} minimum={MIN_PRODUCT_IMAGES} onChange={setPhotos} error={fieldErrors.photos} />
@@ -438,7 +468,7 @@ export default function ProductForm({ product, categories, fabrics }: ProductFor
                   );
                 })}
               </div>
-              {fieldErrors.sizes && <p className="mt-2 text-xs text-red-600">{fieldErrors.sizes}</p>}
+              {fieldErrors.sizes && <p role="alert" className="mt-2 text-sm text-red-800">{fieldErrors.sizes}</p>}
             </fieldset>
 
             {selectedSizes.length > 0 ? (
@@ -491,60 +521,41 @@ export default function ProductForm({ product, categories, fabrics }: ProductFor
         )}
       </section>
 
-      {/* ---------- Description (visible, not hidden under Advanced) ---------- */}
-      <section className={cardClass} aria-labelledby="description-heading">
-        <h2 id="description-heading" className="font-heading text-lg text-maroon">
-          Product description
-        </h2>
-        <p className="text-sm text-ink-muted">
-          Tell customers about this piece — the fabric, the Chikankari work, fit and how to care for it.
-        </p>
-        <TextareaField
-          label="Short description"
-          value={values.short_description}
-          onChange={(e) => setField('short_description', e.target.value)}
-          error={fieldErrors.short_description}
-          hint="One or two lines shown on product cards. Left blank, the product name is used."
-          placeholder="e.g. Hand-embroidered white Chikankari kurta on soft cotton"
-          rows={2}
-        />
-        <TextareaField
-          label="Full description"
-          value={values.description}
-          onChange={(e) => setField('description', e.target.value)}
-          error={fieldErrors.description}
-          hint="Shown on the product page under “Description”. Left blank, the product name is used."
-          placeholder="Describe the fabric, embroidery work, fit, colours and care instructions."
-          rows={6}
+      <section className={cardClass} aria-labelledby="visibility-heading">
+        <h2 id="visibility-heading" className="font-heading text-lg text-maroon">Product visibility</h2>
+        <ToggleField
+          label="Show product on website"
+          checked={values.is_active}
+          onChange={(v) => setField('is_active', v)}
+          hint="Turn off to save the product without displaying it."
         />
       </section>
 
-      {/* ---------- 4. Where it shows ---------- */}
-      <section className={cardClass} aria-labelledby="show-heading">
-        <h2 id="show-heading" className="font-heading text-lg text-maroon">
-          Show on the homepage
-        </h2>
-        <ToggleField
-          label="Show in Featured"
-          checked={values.is_featured}
-          onChange={(v) => setField('is_featured', v)}
-          hint="Appears in the homepage “Featured” section"
-        />
-        <ToggleField
-          label="Show in New Arrivals"
-          checked={values.is_new_arrival}
-          onChange={(v) => setField('is_new_arrival', v)}
-          hint="Appears in the homepage “New Arrivals” section"
-        />
-      </section>
+      <details ref={optionalRef} className="group rounded-xl border border-charcoal/15 bg-ivory">
+        <summary className="cursor-pointer px-4 py-4 font-semibold text-ink sm:px-6">
+          Optional: short description and homepage placement
+        </summary>
+        <div className="space-y-4 border-t border-charcoal/15 p-4 sm:p-6">
+          <TextareaField label="Short description" value={values.short_description}
+            onChange={(e) => setField('short_description', e.target.value)}
+            error={fieldErrors.short_description} rows={2}
+            hint="One or two lines for product cards. Leave blank to use the name." />
+          <ToggleField label="Show in Featured" checked={values.is_featured}
+            onChange={(v) => setField('is_featured', v)} />
+          <ToggleField label="Show in New Arrivals" checked={values.is_new_arrival}
+            onChange={(v) => setField('is_new_arrival', v)} />
+          <ToggleField label="Show in Best Sellers" checked={values.is_best_seller}
+            onChange={(v) => setField('is_best_seller', v)} />
+        </div>
+      </details>
 
       {/* ---------- 5. Advanced options (collapsed) ---------- */}
-      <details className="group rounded-lg border border-charcoal/10 bg-ivory">
+      <details ref={advancedRef} className="group rounded-xl border border-charcoal/15 bg-ivory">
         <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-3 px-5 py-3 sm:px-6">
           <span>
             <span className="block font-heading text-lg text-maroon">Advanced options</span>
             <span className="block text-xs text-ink-muted">
-              SEO, SKU, sizes and colours. You can leave all of this alone.
+              Product codes, search settings and additional inventory options.
             </span>
           </span>
           <span aria-hidden="true" className="text-xl text-maroon transition-transform group-open:rotate-180">
@@ -562,33 +573,11 @@ export default function ProductForm({ product, categories, fabrics }: ProductFor
               error={fieldErrors.slug}
               hint={isEditing ? 'Used in the product link' : 'Created automatically from the name if left blank'}
             />
-            <SelectField
-              label="Fabric"
-              placeholder="Select a fabric (optional)"
-              value={values.fabric_id ?? ''}
-              onChange={(e) => setField('fabric_id', e.target.value || null)}
-              options={fabrics.map((f) => ({ value: f.id, label: f.name }))}
-            />
             <TextField
               label="Tags"
               value={tagsInput}
               onChange={(e) => setTagsInput(e.target.value)}
               hint="Comma-separated"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <ToggleField
-              label="Live in store"
-              checked={values.is_active}
-              onChange={(v) => setField('is_active', v)}
-              hint="Turn off to hide this product from customers"
-            />
-            <ToggleField
-              label="Best seller"
-              checked={values.is_best_seller}
-              onChange={(v) => setField('is_best_seller', v)}
-              hint="Appears in the homepage “Best Sellers” section"
             />
           </div>
 
@@ -692,13 +681,13 @@ export default function ProductForm({ product, categories, fabrics }: ProductFor
 
       {/* Sticky action bar so Save is always in reach on a phone */}
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-charcoal/10 bg-ivory/95 px-4 py-3 backdrop-blur lg:left-64">
-        <div className="mx-auto flex max-w-3xl items-center gap-3">
+        <div className="mx-auto flex max-w-4xl items-center gap-3">
           <button
             type="submit"
             disabled={isSaving}
             className="min-h-[52px] flex-1 rounded-lg bg-maroon px-5 text-base font-medium text-ivory transition hover:bg-maroon/90 disabled:opacity-50"
           >
-            {isSaving ? 'Saving…' : isEditing ? 'Save changes' : 'Add product'}
+            {isSaving ? 'Saving…' : isEditing ? 'Save changes' : 'Save product'}
           </button>
           {isEditing && (
             <button

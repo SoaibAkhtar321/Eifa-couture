@@ -17,7 +17,7 @@ export function HeroPoster({ image, mobileImage, alt, contain, priority }: Poste
   const [failed, setFailed] = useState(false);
   const desktopSrc = failed ? DEFAULT_HERO_POSTER : image;
   const mobileSrc = failed ? DEFAULT_HERO_POSTER : mobileImage;
-  const sizes = contain ? '(max-width: 639px) 75vw, 35vw' : '(max-width: 1023px) 96vw, 48vw';
+  const sizes = contain ? '(max-width: 767px) 100vw, 40vw' : '(max-width: 1023px) 96vw, 48vw';
   const common = { alt, fill: true as const, sizes };
   const { props: desktop } = getImageProps({ ...common, src: desktopSrc });
   const { props: mobile } = getImageProps({ ...common, src: mobileSrc });
@@ -81,9 +81,9 @@ export function HeroVideo({ video, image, mobileImage, alt, preview = false, pri
             className={`absolute inset-0 h-full w-full bg-espresso object-contain ${ready ? 'opacity-100' : 'opacity-0'}`} />
           <button type="button" onClick={togglePlayback}
             aria-label={playing ? 'Pause hero video' : 'Play hero video'}
-            className="absolute bottom-3 right-3 z-10 flex min-h-11 items-center gap-2 rounded-full bg-espresso/90 px-4 text-xs font-medium text-ivory shadow focus-visible:outline-2 focus-visible:outline-gold">
+            className="absolute bottom-3 right-3 z-10 grid h-11 w-11 place-items-center rounded-full bg-espresso/90 text-base font-medium text-ivory focus-visible:outline-2 focus-visible:outline-gold"
+            title={playing ? 'Pause video' : 'Play video'}>
             <span aria-hidden="true">{playing ? 'Ⅱ' : '▶'}</span>
-            {playing ? 'Pause' : 'Play'}
           </button>
         </>
       )}

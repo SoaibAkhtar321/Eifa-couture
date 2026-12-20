@@ -17,7 +17,8 @@ const PRIMARY_ITEMS: NavItem[] = [
   { label: 'Products', href: '/admin/products' },
   { label: 'Orders', href: '/admin/orders' },
   { label: 'Returns', href: '/admin/returns' },
-  { label: 'Homepage', href: '/admin/homepage' },
+  { label: 'Homepage layout', href: '/admin/homepage' },
+  { label: 'Hero & banners', href: '/admin/banners' },
   { label: 'Settings', href: '/admin/settings' },
 ];
 
@@ -26,7 +27,6 @@ const MORE_ITEMS: NavItem[] = [
   { label: 'Dashboard', href: '/admin' },
   { label: 'Categories', href: '/admin/categories' },
   { label: 'Collections', href: '/admin/collections' },
-  { label: 'Banners', href: '/admin/banners' },
   { label: 'Inventory', href: '/admin/inventory' },
   { label: 'Customers', href: '/admin/customers' },
   { label: 'Coupons', href: '/admin/coupons' },
@@ -97,16 +97,18 @@ export default function AdminSidebar({
 
       <aside
         className={cn(
-          'fixed inset-y-0 left-0 w-64 shrink-0 bg-maroon-dark text-cream flex flex-col transition-transform duration-300 lg:translate-x-0',
-          isOpen ? 'translate-x-0' : '-translate-x-full'
+          'fixed inset-y-0 left-0 w-64 max-w-[85vw] shrink-0 bg-maroon-dark text-cream flex flex-col transition-transform duration-300 lg:translate-x-0',
+          isOpen ? 'visible translate-x-0' : 'invisible -translate-x-full lg:visible'
         )}
         style={{ zIndex: Z_INDEX.drawer }}
       >
-        <div className="h-20 flex items-center px-6 border-b border-cream/10">
+        <div className="flex min-h-20 items-center justify-between gap-2 px-5 border-b border-cream/10">
           <Link href="/admin" onClick={onClose} className="font-heading text-xl tracking-wide text-cream">
             Eifa Couture
             <span className="block text-xs font-body tracking-[0.2em] text-gold uppercase mt-0.5">Admin</span>
           </Link>
+          <button type="button" onClick={onClose} aria-label="Close admin menu"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-md text-2xl text-ivory hover:bg-ivory/10 lg:hidden">×</button>
         </div>
 
         <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-1" aria-label="Admin">
@@ -116,6 +118,7 @@ export default function AdminSidebar({
             <button
               type="button"
               onClick={() => setMoreOpen((open) => !open)}
+              disabled={moreHasActive}
               aria-expanded={showMore}
               aria-controls="admin-more-nav"
               className="flex min-h-[44px] w-full items-center justify-between rounded-md px-3 text-sm text-cream/90 transition-colors hover:bg-cream/10 hover:text-cream"

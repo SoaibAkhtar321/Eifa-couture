@@ -143,7 +143,7 @@ export default function Header({ extraLinks = [] }: HeaderProps) {
                   <span className="font-heading text-[18px] uppercase tracking-[0.2em] text-charcoal sm:text-[28px] sm:tracking-[0.24em]">
                     Eifa Couture
                   </span>
-                  <span className="mt-1 font-body text-[9px] uppercase tracking-[0.36em] text-gold sm:text-[10px]">
+                  <span className="mt-1 font-body text-[9px] uppercase tracking-[0.36em] text-gold-deep sm:text-[10px]">
                     Lucknowi Chikankari
                   </span>
                 </span>

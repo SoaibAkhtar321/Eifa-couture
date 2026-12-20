@@ -73,7 +73,7 @@ export default function SizeGuidePage() {
             </nav>
 
             <div className="max-w-2xl">
-              <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.3em] text-gold sm:text-xs">
+              <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.3em] text-gold-deep sm:text-xs">
                 Fit Assistance
               </span>
 
@@ -93,7 +93,7 @@ export default function SizeGuidePage() {
           <div className="luxury-container">
             <div className="grid gap-8 lg:grid-cols-2 lg:gap-10">
               <div className="border border-beige bg-white p-5 sm:p-7">
-                <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.28em] text-gold">
+                <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.28em] text-gold-deep">
                   Women
                 </span>
 
@@ -143,7 +143,7 @@ export default function SizeGuidePage() {
               </div>
 
               <div className="border border-beige bg-white p-5 sm:p-7">
-                <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.28em] text-gold">
+                <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.28em] text-gold-deep">
                   Men
                 </span>
 
@@ -222,7 +222,7 @@ export default function SizeGuidePage() {
               Get Help Choosing Your Size
             </h2>
 
-            <p className="mx-auto mt-5 max-w-xl text-sm leading-7 text-white/65 sm:text-base sm:leading-8">
+            <p className="mx-auto mt-5 max-w-xl text-sm leading-7 text-ivory sm:text-base sm:leading-8">
               Share your measurements with us and we will help you choose the
               most comfortable fit.
             </p>

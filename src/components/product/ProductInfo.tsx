@@ -110,7 +110,7 @@ function ProductAccordion({ product, returnDays }: { product: Product; returnDay
   };
 
   return (
-    <div className="mt-8 border-t border-beige">
+    <div className="mt-6 border-t border-beige">
       {sections.map((section) => {
         const isOpen = openId === section.id;
         return (
@@ -121,7 +121,7 @@ function ProductAccordion({ product, returnDays }: { product: Product; returnDay
               aria-expanded={isOpen}
               className="flex min-h-11 w-full items-center justify-between py-5 text-left transition-colors duration-300 hover:text-maroon"
             >
-              <span className="text-[11px] font-medium uppercase tracking-[0.22em] text-charcoal">
+              <span className="text-sm font-semibold text-ink">
                 {section.title}
               </span>
               <span
@@ -383,11 +383,11 @@ export default function ProductInfo({ product, onColorChange, returnWindowDays }
       initial={{ opacity: 0, y: 28 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.7, delay: 0.12, ease: [0.25, 0.46, 0.45, 0.94] }}
-      className="lg:sticky lg:top-32 lg:self-start"
+      className="min-w-0 lg:self-start"
     >
-      <p className="text-xs font-medium uppercase tracking-[0.28em] text-gold-deep">{product.fabric}</p>
+      <p className="text-xs font-medium uppercase tracking-[0.14em] text-gold-deep">{product.fabric}</p>
 
-      <h1 className="mt-3 font-heading text-4xl leading-tight text-charcoal sm:text-5xl lg:text-6xl">
+      <h1 className="mt-2 break-words font-heading text-2xl leading-tight text-ink sm:text-3xl lg:text-4xl">
         {product.name}
       </h1>
 
@@ -415,7 +415,7 @@ export default function ProductInfo({ product, onColorChange, returnWindowDays }
         </p>
       )}
 
-      <p className="mt-5 text-sm leading-7 text-ink-soft">{product.shortDescription}</p>
+      <p className="mt-3 text-sm leading-relaxed text-ink-soft">{product.shortDescription}</p>
 
       <div className="mt-8 border-y border-beige py-7">
         {product.productType !== 'simple' && (

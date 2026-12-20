@@ -23,11 +23,11 @@ export default function AdminHeader({
   };
 
   return (
-    <header className="h-20 flex items-center justify-between px-6 border-b border-charcoal/10 bg-ivory">
+    <header className="min-h-16 flex items-center justify-between gap-2 px-3 sm:px-6 lg:min-h-20 border-b border-charcoal/10 bg-ivory">
       <button
         type="button"
         onClick={onMenuClick}
-        className="lg:hidden p-2 -ml-2 text-charcoal"
+        className="lg:hidden grid h-11 w-11 place-items-center rounded-md text-charcoal hover:bg-cream"
         aria-label="Open menu"
       >
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -40,21 +40,21 @@ export default function AdminHeader({
         <p className="font-heading text-lg text-maroon">{admin.displayName}</p>
       </div>
 
-      <div className="flex items-center gap-4">
+      <div className="flex min-w-0 items-center gap-2 sm:gap-4">
         <NotificationBell variant="admin" />
 
-        <span className="hidden sm:inline-block text-[11px] uppercase tracking-wide text-gold-dark bg-gold/10 border border-gold/30 rounded-full px-3 py-1">
+        <span className="hidden sm:inline-block text-[11px] uppercase tracking-wide text-gold-deep bg-gold/10 border border-gold/30 rounded-full px-3 py-1">
           {admin.role}
         </span>
 
-        <div className="w-9 h-9 rounded-full bg-maroon text-cream flex items-center justify-center text-sm font-medium">
+        <div className="w-9 h-9 shrink-0 rounded-full bg-maroon text-cream flex items-center justify-center text-sm font-medium">
           {getInitials(admin.displayName)}
         </div>
 
         <button
           type="button"
           onClick={handleSignOut}
-          className="text-sm text-ink-muted hover:text-maroon transition-colors"
+          className="min-h-11 whitespace-nowrap text-sm text-ink-muted hover:text-maroon transition-colors"
         >
           Sign out
         </button>

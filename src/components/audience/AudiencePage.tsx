@@ -1,6 +1,6 @@
-import Image from 'next/image';
 import Link from 'next/link';
 
+import AudienceBanner from '@/components/audience/AudienceBanner';
 import Reveal from '@/components/motion/Reveal';
 import { StaggerGroup, StaggerItem } from '@/components/motion/Stagger';
 import ProductCard from '@/components/product/ProductCard';
@@ -44,26 +44,9 @@ export default async function AudiencePage({ audience }: { audience: Audience })
 
   return (
     <main>
-      <section className="relative isolate flex min-h-[420px] items-end overflow-hidden bg-espresso md:min-h-[520px]" aria-labelledby="audience-title">
-        <Image
-          src={content.image}
-          alt={content.imageAlt}
-          fill
-          priority
-          sizes="100vw"
-          className="-z-10 object-cover object-[50%_20%]"
-        />
-        <div className="absolute inset-0 -z-10 bg-gradient-to-t from-espresso/95 via-espresso/55 to-espresso/20" aria-hidden="true" />
-        <div className="luxury-container w-full pb-10 pt-32 md:pb-16">
-          <span className="flex items-center gap-3 text-[10px] uppercase tracking-[0.3em] text-gold-light md:text-xs">
-            <span className="block h-px w-8 bg-gold-light" aria-hidden="true" />
-            {content.eyebrow}
-          </span>
-          <h1 id="audience-title" className="mt-3 font-heading text-4xl leading-tight text-white md:text-6xl">
-            {content.title}
-          </h1>
-          <p className="mt-2 font-subheading text-lg italic text-white/90 md:text-2xl">{content.tagline}</p>
-          <p className="mt-4 max-w-xl text-sm leading-7 text-white/90 md:text-base">{content.intro}</p>
+      <section className="bg-ivory py-5 md:py-8" aria-labelledby="audience-title">
+        <div className="luxury-container">
+          <AudienceBanner content={content} headingId="audience-title" headingLevel="h1" priority />
         </div>
       </section>
 
@@ -75,17 +58,15 @@ export default async function AudiencePage({ audience }: { audience: Audience })
                 <StaggerItem key={category.id} className="w-[calc(50%-6px)] sm:w-60 md:w-64">
                   <Link
                     href={`/shop?audience=${audience}&category=${category.slug}`}
-                    className="group relative block aspect-[4/5] overflow-hidden rounded-2xl bg-espresso ring-1 ring-gold-deep/30"
+                    className="group flex h-full flex-col overflow-hidden rounded-xl bg-white ring-1 ring-gold-deep/30 hover:ring-maroon"
                   >
-                    <CategoryImage
-                      src={category.image}
-                      name={category.name}
-                      sizes="(max-width: 640px) 50vw, 256px"
-                      className="object-cover transition-transform duration-700 group-hover:scale-105"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-espresso/85 via-espresso/20 to-transparent" aria-hidden="true" />
-                    <span className="absolute inset-x-0 bottom-0 p-4 font-heading text-xl text-white md:text-2xl">
-                      {category.name}
+                    <div className="relative aspect-[4/5] overflow-hidden bg-beige">
+                      <CategoryImage src={category.image} name={category.name} sizes="(max-width: 640px) 50vw, 256px"
+                        className="object-cover transition-transform duration-500 group-hover:scale-105 motion-reduce:transition-none" />
+                    </div>
+                    <span className="flex min-h-[64px] flex-1 items-center justify-between gap-2 bg-white p-3 font-heading text-base text-ink sm:text-xl">
+                      <span className="min-w-0 break-words">{category.name}</span>
+                      <span aria-hidden="true" className="text-maroon">→</span>
                     </span>
                   </Link>
                 </StaggerItem>
@@ -99,7 +80,7 @@ export default async function AudiencePage({ audience }: { audience: Audience })
         <div className="luxury-container">
           <Reveal className="mb-8 flex flex-col items-center text-center md:mb-12">
             <h2 id="audience-products" className="font-heading text-3xl text-ink md:text-5xl">
-              All {content.title}
+              {content.title}
             </h2>
             {products.length > 0 && (
               <p className="mt-3 text-sm text-ink-soft">

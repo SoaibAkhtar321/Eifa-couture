@@ -77,11 +77,11 @@ export default function ProductDetailsClient({
 
   return (
     <div className="bg-ivory w-full overflow-x-hidden">
-      <section className="border-b border-beige bg-gradient-to-b from-cream/60 to-ivory">
-        <div className="luxury-container py-4 sm:py-5">
+      <section className="border-b border-beige bg-ivory">
+        <div className="luxury-container py-2.5 sm:py-3">
           <nav
             aria-label="Breadcrumb"
-            className="flex flex-wrap items-center gap-2 text-[10px] uppercase tracking-[0.22em] text-ink-soft sm:text-[11px]"
+            className="flex flex-wrap items-center gap-2 text-xs text-ink-soft sm:text-[11px]"
           >
             <Link href="/" className="transition-colors duration-300 hover:text-maroon">
               Home
@@ -101,12 +101,10 @@ export default function ProductDetailsClient({
       {/* min-h-[400vh] removed — it was reserving 4x viewport height
           regardless of actual content, which is what was pushing
           the landing position into Reviews/Related/footer. */}
-      <section className="pb-12 pt-6 sm:pb-16 sm:pt-8 lg:pb-20 lg:pt-12">
+      <section className="pb-10 pt-3 sm:pb-12 sm:pt-5 lg:pb-16 lg:pt-8">
         <div className="luxury-container">
-          <div className="grid gap-8 lg:grid-cols-[minmax(0,1.08fr)_minmax(380px,0.92fr)] lg:gap-12 xl:gap-16 items-start">
-            {product.images?.length > 0 && (
-              <ProductImageGallery product={product} images={galleryImages} />
-            )}
+          <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:gap-8 xl:gap-12">
+            <ProductImageGallery product={product} images={galleryImages} />
             <ProductInfo product={product} onColorChange={setSelectedColor} returnWindowDays={returnWindowDays} />
           </div>
         </div>

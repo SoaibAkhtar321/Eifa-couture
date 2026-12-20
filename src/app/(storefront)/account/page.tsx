@@ -27,7 +27,7 @@ export default function AccountPage() {
           </nav>
 
           <div className="max-w-2xl">
-            <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.3em] text-gold sm:text-xs">
+            <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.3em] text-gold-deep sm:text-xs">
               Customer Account
             </span>
 

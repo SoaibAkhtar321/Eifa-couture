@@ -24,13 +24,17 @@ export default async function AdminBannersPage() {
           href="/admin/banners/new"
           className="rounded-lg bg-maroon px-5 py-2.5 text-sm font-medium text-ivory transition hover:bg-maroon/90"
         >
-          Add banner
+          Add another banner
         </Link>
       </div>
 
       <HeroMediaManagementCard banners={banners} error={error} />
 
-      <BannerTable rows={banners ?? []} error={error} />
+      <section className="space-y-3">
+        <h2 className="font-heading text-xl text-maroon">Saved banners</h2>
+        <p className="text-sm text-ink-muted">Keep different banners for future collections. The homepage shows the first active banner in its scheduled period, based on priority.</p>
+        <BannerTable rows={banners ?? []} error={error} />
+      </section>
     </div>
   );
 }

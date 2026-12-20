@@ -81,7 +81,7 @@ export default function WishlistPage() {
             </nav>
 
             <div className="max-w-2xl">
-              <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.3em] text-gold sm:text-xs">
+              <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.3em] text-gold-deep sm:text-xs">
                 Saved Pieces
               </span>
 
@@ -135,7 +135,7 @@ export default function WishlistPage() {
               <>
                 <div className="mb-7 flex flex-col gap-3 sm:mb-9 sm:flex-row sm:items-end sm:justify-between">
                   <div>
-                    <p className="font-body text-[10px] uppercase tracking-[0.28em] text-gold sm:text-xs">
+                    <p className="font-body text-[10px] uppercase tracking-[0.28em] text-gold-deep sm:text-xs">
                       {wishlistProducts.length} Saved{' '}
                       {wishlistProducts.length === 1 ? 'Item' : 'Items'}
                     </p>
@@ -147,7 +147,7 @@ export default function WishlistPage() {
 
                   <Link
                     href="/shop"
-                    className="font-body text-xs uppercase tracking-[0.2em] text-maroon transition-colors hover:text-gold"
+                    className="font-body text-xs uppercase tracking-[0.2em] text-maroon transition-colors hover:text-gold-deep"
                   >
                     Continue Shopping →
                   </Link>

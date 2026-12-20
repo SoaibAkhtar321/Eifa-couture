@@ -19,14 +19,14 @@ function FieldWrapper({ label, htmlFor, error, hint, required, children }: Field
         {required && <span className="text-maroon ml-0.5">*</span>}
       </label>
       {children}
-      {hint && !error && <p className="text-xs text-ink-muted">{hint}</p>}
-      {error && <p className="text-xs text-red-600">{error}</p>}
+      {hint && !error && <p id={`${htmlFor}-hint`} className="text-sm text-ink-muted">{hint}</p>}
+      {error && <p id={`${htmlFor}-error`} role="alert" className="text-sm text-red-800">{error}</p>}
     </div>
   );
 }
 
 const baseFieldClass =
-  'w-full rounded-md border border-charcoal/15 bg-ivory px-3 py-2 text-sm text-charcoal placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-maroon/30 focus:border-maroon transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
+  'w-full rounded-md border border-charcoal/35 bg-white px-3 py-2.5 text-sm text-charcoal placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-maroon/45 focus:border-maroon transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
 
 interface TextFieldProps extends InputHTMLAttributes<HTMLInputElement> {
   label: string;
@@ -40,8 +40,10 @@ export function TextField({ label, error, hint, required, id, className, ...prop
     <FieldWrapper label={label} htmlFor={fieldId} error={error} hint={hint} required={required}>
       <input
         id={fieldId}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${fieldId}-error` : hint ? `${fieldId}-hint` : undefined}
         required={required}
-        className={`${baseFieldClass} ${error ? 'border-red-400' : ''} ${className ?? ''}`}
+        className={`${baseFieldClass} ${error ? 'border-red-600' : ''} ${className ?? ''}`}
         {...props}
       />
     </FieldWrapper>
@@ -68,9 +70,11 @@ export function TextareaField({
     <FieldWrapper label={label} htmlFor={fieldId} error={error} hint={hint} required={required}>
       <textarea
         id={fieldId}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${fieldId}-error` : hint ? `${fieldId}-hint` : undefined}
         required={required}
         rows={4}
-        className={`${baseFieldClass} resize-y ${error ? 'border-red-400' : ''} ${className ?? ''}`}
+        className={`${baseFieldClass} resize-y ${error ? 'border-red-600' : ''} ${className ?? ''}`}
         {...props}
       />
     </FieldWrapper>
@@ -95,9 +99,11 @@ export function NumberField({ label, error, hint, required, id, className, ...pr
     <FieldWrapper label={label} htmlFor={fieldId} error={error} hint={hint} required={required}>
       <input
         id={fieldId}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${fieldId}-error` : hint ? `${fieldId}-hint` : undefined}
         type="number"
         required={required}
-        className={`${baseFieldClass} ${error ? 'border-red-400' : ''} ${className ?? ''}`}
+        className={`${baseFieldClass} ${error ? 'border-red-600' : ''} ${className ?? ''}`}
         {...props}
       />
     </FieldWrapper>
@@ -122,9 +128,11 @@ export function DateTimeField({ label, error, hint, required, id, className, ...
     <FieldWrapper label={label} htmlFor={fieldId} error={error} hint={hint} required={required}>
       <input
         id={fieldId}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${fieldId}-error` : hint ? `${fieldId}-hint` : undefined}
         type="datetime-local"
         required={required}
-        className={`${baseFieldClass} ${error ? 'border-red-400' : ''} ${className ?? ''}`}
+        className={`${baseFieldClass} ${error ? 'border-red-600' : ''} ${className ?? ''}`}
         {...props}
       />
     </FieldWrapper>
@@ -155,17 +163,18 @@ export function ToggleField({ label, checked, onChange, hint, id, disabled }: To
         <label htmlFor={fieldId} className="block text-sm font-medium text-charcoal">
           {label}
         </label>
-        {hint && <p className="text-xs text-ink-muted">{hint}</p>}
+        {hint && <p id={`${fieldId}-hint`} className="text-sm text-ink-muted">{hint}</p>}
       </div>
       <button
         id={fieldId}
+        aria-describedby={hint ? `${fieldId}-hint` : undefined}
         type="button"
         role="switch"
         aria-checked={checked}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={`relative h-6 w-11 shrink-0 rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-maroon/30 disabled:opacity-50 disabled:cursor-not-allowed ${
-          checked ? 'bg-maroon' : 'bg-charcoal/20'
+        className={`relative h-6 w-11 shrink-0 rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-maroon/45 disabled:opacity-50 disabled:cursor-not-allowed ${
+          checked ? 'bg-maroon' : 'bg-charcoal/45'
         }`}
       >
         <span
@@ -207,8 +216,10 @@ export function SelectField({
     <FieldWrapper label={label} htmlFor={fieldId} error={error} hint={hint} required={required}>
       <select
         id={fieldId}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${fieldId}-error` : hint ? `${fieldId}-hint` : undefined}
         required={required}
-        className={`${baseFieldClass} ${error ? 'border-red-400' : ''} ${className ?? ''}`}
+        className={`${baseFieldClass} ${error ? 'border-red-600' : ''} ${className ?? ''}`}
         {...props}
       >
         {placeholder && (

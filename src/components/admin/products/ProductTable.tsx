@@ -163,26 +163,24 @@ export default function ProductTable({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3 rounded-lg border border-charcoal/10 bg-ivory p-4">
-        <form onSubmit={handleSearchSubmit} className="min-w-[220px] flex-1">
-          <TextField
-            label="Search"
-            placeholder="Name or slug…"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-          />
+        <form onSubmit={handleSearchSubmit} className="flex w-full min-w-0 items-end gap-2 sm:w-auto sm:flex-1">
+          <div className="min-w-0 flex-1">
+            <TextField label="Find a product" placeholder="Enter product name"
+              value={searchInput} onChange={(e) => setSearchInput(e.target.value)} />
+          </div>
+          <button type="submit" className="min-h-11 rounded-md bg-maroon px-4 text-sm font-semibold text-ivory hover:bg-maroon-dark">Search</button>
         </form>
 
-        <div className="w-48">
+        <div className="w-full sm:w-48">
           <SelectField
             label="Category"
-            placeholder="All categories"
             value={currentParams.category ?? ''}
             onChange={(e) => updateParams({ category: e.target.value || null })}
-            options={categories.map((c) => ({ value: c.id, label: c.name }))}
+            options={[{ value: '', label: 'All categories' }, ...categories.map((c) => ({ value: c.id, label: c.name }))]}
           />
         </div>
 
-        <div className="w-40">
+        <div className="w-full sm:w-40">
           <SelectField
             label="Status"
             value={currentParams.status ?? ''}
@@ -191,7 +189,7 @@ export default function ProductTable({
           />
         </div>
 
-        <div className="w-48">
+        <div className="w-full sm:w-48">
           <SelectField
             label="Sort by"
             value={currentParams.sort ?? 'newest'}
@@ -219,6 +217,10 @@ export default function ProductTable({
           />
           Low stock only
         </label>
+        <button type="button" className="min-h-11 rounded-md border border-charcoal/30 px-4 text-sm font-medium text-ink hover:bg-cream"
+          onClick={() => { setSearchInput(''); updateParams({ q: null, category: null, status: null, sort: null, featured: null, lowStock: null }); }}>
+          Clear filters
+        </button>
       </div>
 
       <DataTable

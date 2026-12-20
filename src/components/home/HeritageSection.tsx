@@ -29,16 +29,16 @@ export default function HeritageSection() {
 
             <div className="my-5 h-px w-14 bg-gold/40 md:my-7 md:w-16" />
 
-            <p className="font-subheading text-lg italic leading-relaxed text-white/80 md:text-xl">
+            <p className="font-subheading text-lg italic leading-relaxed text-ivory md:text-xl">
               Since 1998, Eifa Couture has been at the heart of Lucknow&apos;s Chikankari tradition.
             </p>
 
-            <p className="mt-4 font-body text-sm leading-relaxed text-white/78 md:mt-5">
+            <p className="mt-4 font-body text-sm leading-relaxed text-ivory md:mt-5">
               Chikankari, an embroidery art from the Mughal era, is one of India&apos;s most refined textile traditions. At Eifa Couture, we honour this 400-year legacy.
             </p>
 
-            <p className="mt-3 hidden font-body text-sm leading-relaxed text-white/78 md:block">
-              Our atelier works with over 50 skilled karigars across Lucknow, each specializing in specific stitches.
+            <p className="mt-3 hidden font-body text-sm leading-relaxed text-ivory md:block">
+              Our atelier works with skilled karigars across Lucknow, each specializing in specific stitches.
             </p>
 
             <div className="mt-7 grid grid-cols-3 gap-3 border-t border-white/10 pt-5 md:mt-10 md:gap-6 md:pt-7">
@@ -46,16 +46,16 @@ export default function HeritageSection() {
                 <span className="font-heading text-2xl text-gold md:text-4xl">
                   25+
                 </span>
-                <p className="mt-1 font-body text-[9px] uppercase tracking-[0.1em] text-white/45 md:text-xs">
+                <p className="mt-1 font-body text-[9px] uppercase tracking-[0.1em] text-ivory md:text-xs">
                   Years
                 </p>
               </div>
 
               <div>
                 <span className="font-heading text-2xl text-gold md:text-4xl">
-                  50+
+                  1,000+
                 </span>
-                <p className="mt-1 font-body text-[9px] uppercase tracking-[0.1em] text-white/45 md:text-xs">
+                <p className="mt-1 font-body text-[9px] uppercase tracking-[0.1em] text-ivory md:text-xs">
                   Artisans
                 </p>
               </div>
@@ -64,7 +64,7 @@ export default function HeritageSection() {
                 <span className="font-heading text-2xl text-gold md:text-4xl">
                   36
                 </span>
-                <p className="mt-1 font-body text-[9px] uppercase tracking-[0.1em] text-white/45 md:text-xs">
+                <p className="mt-1 font-body text-[9px] uppercase tracking-[0.1em] text-ivory md:text-xs">
                   Stitch Types
                 </p>
               </div>

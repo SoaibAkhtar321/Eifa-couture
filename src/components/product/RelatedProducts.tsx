@@ -13,7 +13,7 @@ export default function RelatedProducts({ products }: RelatedProductsProps) {
     <section className="section-padding bg-ivory">
       <div className="luxury-container">
         <div className="mb-10 flex flex-col gap-3 sm:mb-14">
-          <p className="text-xs font-medium uppercase tracking-[0.28em] text-gold-dark">
+          <p className="text-xs font-medium uppercase tracking-[0.28em] text-gold-deep">
             You May Also Like
           </p>
 

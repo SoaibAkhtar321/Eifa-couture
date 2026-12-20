@@ -53,7 +53,7 @@ export default async function AdminProductsPage({ searchParams }: ProductsPagePr
 
   return (
     <div className="space-y-8">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-heading text-3xl text-maroon">Products</h1>
           <p className="text-ink-muted mt-1">

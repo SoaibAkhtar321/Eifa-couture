@@ -39,7 +39,7 @@ function SectionHeading({
 }) {
   return (
     <div className="mb-8 text-center md:mb-12">
-      <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.28em] text-gold md:text-xs">
+      <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.28em] text-gold-deep md:text-xs">
         {eyebrow}
       </span>
 
@@ -128,7 +128,7 @@ export function ShopByCategorySkeleton() {
       <div className="luxury-container">
         <div className="mb-8 flex flex-col gap-4 text-center md:mb-12 md:items-center">
           <div>
-            <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.28em] text-gold md:text-xs">
+            <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.28em] text-gold-deep md:text-xs">
               Explore
             </span>
 
@@ -147,7 +147,10 @@ export function ShopByCategorySkeleton() {
 
         <div className="grid grid-cols-2 gap-x-2.5 gap-y-5 sm:gap-x-5 sm:gap-y-8 md:grid-cols-3 lg:grid-cols-4 lg:gap-6">
           {Array.from({ length: 4 }).map((_, index) => (
-            <div key={index} className="shimmer aspect-[4/5] w-full" />
+            <div key={index} className="overflow-hidden rounded-xl bg-white">
+              <div className="shimmer aspect-[4/5] w-full" />
+              <div className="flex min-h-[64px] items-center p-3"><div className="shimmer h-5 w-3/4 rounded" /></div>
+            </div>
           ))}
         </div>
       </div>

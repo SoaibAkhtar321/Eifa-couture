@@ -16,7 +16,6 @@ import {
   ShopByCategorySkeleton,
 } from '@/components/home/HomeSectionSkeletons';
 import { getCachedHeroBanner, getCachedHomepageSectionMap } from '@/lib/data/storefront-cache';
-import { getAudiencePanelImages } from '@/lib/data/audience-panels';
 import { SITE_URL } from '@/lib/constants';
 import type { HomepageSectionKey } from '@/types/database';
 
@@ -50,11 +49,8 @@ export const metadata: Metadata = {
 // The hero is its own async component so the page shell (and the default
 // hero) can paint immediately instead of waiting on Supabase.
 async function HomeHero() {
-  const [heroBanner, panelImages] = await Promise.all([
-    getCachedHeroBanner(),
-    getAudiencePanelImages(),
-  ]);
-  return <HeroSection banner={heroBanner} panelImages={panelImages} />;
+  const heroBanner = await getCachedHeroBanner();
+  return <HeroSection banner={heroBanner} />;
 }
 
 export default function HomePage() {

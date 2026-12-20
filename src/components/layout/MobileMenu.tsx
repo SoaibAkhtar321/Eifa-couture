@@ -148,7 +148,7 @@ export default function MobileMenu({ extraLinks = [] }: MobileMenuProps) {
                     <span className="font-heading text-[22px] uppercase tracking-[0.22em] text-charcoal">
                       Eifa Couture
                     </span>
-                    <span className="mt-1 font-body text-[9px] uppercase tracking-[0.34em] text-gold">
+                    <span className="mt-1 font-body text-[9px] uppercase tracking-[0.34em] text-gold-deep">
                       Lucknowi Chikankari
                     </span>
                   </span>
@@ -180,13 +180,13 @@ export default function MobileMenu({ extraLinks = [] }: MobileMenuProps) {
                       className="min-h-[44px] flex items-center justify-between py-3 font-body text-[13px] font-medium uppercase tracking-[0.28em] text-charcoal transition-colors duration-300 hover:text-maroon group"
                     >
                       <span>{link.label}</span>
-                      <span className="text-gold transition-transform duration-300 group-hover:translate-x-1">→</span>
+                      <span className="text-gold-deep transition-transform duration-300 group-hover:translate-x-1">→</span>
                     </Link>
                   ))}
                 </motion.nav>
 
                 <motion.div variants={itemVariants}>
-                  <p className="mb-4 text-[11px] font-medium uppercase tracking-[0.34em] text-gold">
+                  <p className="mb-4 text-[11px] font-medium uppercase tracking-[0.34em] text-gold-deep">
                     {!isLoading && isAuthenticated ? (user?.user_metadata?.full_name || 'My Account') : 'My Account'}
                   </p>
 
@@ -199,7 +199,7 @@ export default function MobileMenu({ extraLinks = [] }: MobileMenuProps) {
                         className="min-h-[44px] flex items-center justify-between py-2.5 font-subheading text-[18px] tracking-wide text-ink-soft transition-colors duration-300 hover:text-maroon"
                       >
                         <span>{link.label}</span>
-                        <span className="text-sm text-gold">→</span>
+                        <span className="text-sm text-gold-deep">→</span>
                       </Link>
                     ))}
 
@@ -208,17 +208,17 @@ export default function MobileMenu({ extraLinks = [] }: MobileMenuProps) {
                         type="button"
                         onClick={handleSignOut}
                         disabled={isSigningOut}
-                        className="min-h-[44px] flex items-center justify-between py-2.5 font-subheading text-[18px] tracking-wide text-maroon transition-colors duration-300 hover:text-gold disabled:opacity-60"
+                        className="min-h-[44px] flex items-center justify-between py-2.5 font-subheading text-[18px] tracking-wide text-maroon transition-colors duration-300 hover:text-gold-deep disabled:opacity-60"
                       >
                         <span>{isSigningOut ? 'Signing Out…' : 'Logout'}</span>
-                        <span className="text-sm text-gold">→</span>
+                        <span className="text-sm text-gold-deep">→</span>
                       </button>
                     )}
                   </div>
                 </motion.div>
 
                 <motion.div variants={itemVariants}>
-                  <p className="mb-4 text-[11px] font-medium uppercase tracking-[0.34em] text-gold">Support</p>
+                  <p className="mb-4 text-[11px] font-medium uppercase tracking-[0.34em] text-gold-deep">Support</p>
                   <div className="grid gap-1 border border-beige bg-white p-4">
                     {supportLinks.map((link) => (
                       <Link
@@ -228,7 +228,7 @@ export default function MobileMenu({ extraLinks = [] }: MobileMenuProps) {
                         className="min-h-[44px] flex items-center justify-between py-2.5 font-subheading text-[18px] tracking-wide text-ink-muted transition-colors duration-300 hover:text-maroon"
                       >
                         <span>{link.label}</span>
-                        <span className="text-sm text-gold">→</span>
+                        <span className="text-sm text-gold-deep">→</span>
                       </Link>
                     ))}
                   </div>

@@ -11,15 +11,15 @@ export default function HeroMediaManagementCard({ banners, error }: { banners: D
   return (
     <section aria-labelledby="homepage-hero-media-title" className="flex flex-col gap-4 rounded-xl border border-charcoal/10 bg-ivory p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
       <div className="min-w-0">
-        <h2 id="homepage-hero-media-title" className="font-heading text-xl text-maroon">Hero image &amp; video</h2>
+        <h2 id="homepage-hero-media-title" className="font-heading text-xl text-maroon">Homepage hero banner</h2>
         {error ? (
           <p role="status" className="mt-2 text-sm text-ink-muted">Could not load the current banner. Open Banners to check its status.</p>
         ) : (
           <>
-            <p className="mt-1 text-sm text-ink-soft">Current format: <strong className="font-semibold text-charcoal">{modeLabel}</strong></p>
+            <p className="mt-1 text-sm text-ink-soft">Currently showing: <strong className="font-semibold text-charcoal">{modeLabel}</strong></p>
             {banner && <p className="mt-1 break-words text-xs text-ink-muted">{banner.title}</p>}
             {schemaMissing && <p role="status" className="mt-2 rounded-md bg-cream p-2 text-xs text-ink-soft">The hero media database migration is required before saving video settings.</p>}
-            <p className="mt-2 text-sm text-ink-muted">Replace the homepage visuals with a photo or a vertical reel. Existing photos stay until you save a different format.</p>
+            <p className="mt-2 text-sm text-ink-muted">Change the main photo, upload a reel, or edit the headline and button.</p>
           </>
         )}
       </div>
@@ -27,7 +27,7 @@ export default function HeroMediaManagementCard({ banners, error }: { banners: D
         href={error ? '/admin/banners' : banner ? `/admin/banners/${banner.id}/edit#hero-media` : '/admin/banners/new#hero-media'}
         className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg bg-maroon px-5 py-2.5 text-center text-sm font-medium text-ivory transition hover:bg-maroon/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-maroon"
       >
-        {error ? 'Open banners' : banner ? 'Edit hero media' : 'Create hero banner'}
+        {error ? 'Open banners' : banner ? 'Edit homepage banner' : 'Set up homepage banner'}
       </Link>
     </section>
   );

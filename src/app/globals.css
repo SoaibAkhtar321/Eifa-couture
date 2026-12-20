@@ -22,9 +22,9 @@
 
   /* ── Readable text tokens (WCAG AA on ivory/cream) ── */
   --color-ink: #1F1A17;          /* headings / primary text (~15:1) */
-  --color-ink-soft: #4A423B;     /* body copy (~9:1) */
-  --color-ink-muted: #5F564E;    /* captions, hints (~6.5:1) */
-  --color-gold-deep: #7A5F14;    /* gold text on light backgrounds (~5.5:1) */
+  --color-ink-soft: #403830;     /* body copy */
+  --color-ink-muted: #514941;    /* captions, hints */
+  --color-gold-deep: #70520E;    /* gold text on light backgrounds */
 
   /* ── Luxury surfaces ── */
   --color-parchment: #F3E7D0;
@@ -290,16 +290,8 @@ input[type='search']::-webkit-search-results-decoration {
 
 /* ── Gold Gradient Text ── */
 .text-gradient-gold {
-  background: linear-gradient(
-    135deg,
-    var(--color-gold-dark),
-    var(--color-gold),
-    var(--color-gold-light),
-    var(--color-gold)
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
+  /* Metallic accents stay gold; text on light surfaces needs a solid dark tone. */
+  color: var(--color-gold-deep);
 }
 
 /* ── Maroon Gradient Text ── */
@@ -352,8 +344,8 @@ input[type='search']::-webkit-search-results-decoration {
   max-width: 1400px;
   margin-left: auto;
   margin-right: auto;
-  padding-left: 1.5rem;
-  padding-right: 1.5rem;
+  padding-left: 1rem;
+  padding-right: 1rem;
 }
 
 @media (min-width: 768px) {
@@ -432,12 +424,12 @@ input[type='search']::-webkit-search-results-decoration {
 
 .btn-luxury-gold {
   background-color: var(--color-gold);
-  color: #ffffff;
+  color: var(--color-espresso);
   border: 1px solid var(--color-gold);
 }
 
 .btn-luxury-gold:hover {
-  background-color: var(--color-gold-dark);
+  background-color: var(--color-gold-light);
   border-color: var(--color-gold-dark);
   transform: translateY(-1px);
   box-shadow: 0 4px 16px rgba(200, 165, 72, 0.3);
@@ -463,7 +455,8 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 .input-luxury::placeholder {
-  color: rgba(43, 43, 43, 0.35);
+  color: var(--color-ink-muted);
+  opacity: 1;
 }
 
 .input-luxury:hover {
@@ -677,3 +670,6 @@ input[type='search']::-webkit-search-results-decoration {
   30% { opacity: 1; }
   100% { transform: translateY(260%); opacity: 0; }
 }
+
+/* Keep placeholder text readable even on low-brightness displays. */
+input::placeholder, textarea::placeholder { opacity: 1; }

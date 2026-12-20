@@ -358,7 +358,7 @@ export default function SearchPage() {
                 {recentSearches.length > 0 && (
                   <div className="mb-6">
                     <div className="flex items-center justify-between">
-                      <p className="font-body text-[10px] uppercase tracking-[0.28em] text-gold">
+                      <p className="font-body text-[10px] uppercase tracking-[0.28em] text-gold-deep">
                         Recent Searches
                       </p>
 
@@ -523,7 +523,7 @@ export default function SearchPage() {
                       <button
                         type="button"
                         onClick={resetFilters}
-                        className="text-[11px] font-medium uppercase tracking-[0.18em] text-maroon transition-colors hover:text-gold"
+                        className="text-[11px] font-medium uppercase tracking-[0.18em] text-maroon transition-colors hover:text-gold-deep"
                       >
                         Clear All
                       </button>
@@ -587,7 +587,7 @@ export default function SearchPage() {
 
                 {filteredProducts.length === 0 ? (
                   <div className="border border-beige bg-white px-6 py-16 text-center">
-                    <p className="text-xs font-medium uppercase tracking-[0.3em] text-gold">
+                    <p className="text-xs font-medium uppercase tracking-[0.3em] text-gold-deep">
                       No pieces found
                     </p>
 
@@ -629,7 +629,7 @@ export default function SearchPage() {
                           </div>
 
                           <div className="pt-4">
-                            <p className="mb-1 text-[10px] font-medium uppercase tracking-[0.24em] text-gold-dark">
+                            <p className="mb-1 text-[10px] font-medium uppercase tracking-[0.24em] text-gold-deep">
                               {product.fabric}
                             </p>
 
@@ -697,7 +697,7 @@ export default function SearchPage() {
               </div>
 
               <div className="mb-6">
-                <p className="mb-3 font-body text-[10px] uppercase tracking-[0.28em] text-gold">
+                <p className="mb-3 font-body text-[10px] uppercase tracking-[0.28em] text-gold-deep">
                   Sort By
                 </p>
                 <div className="grid grid-cols-2 gap-2">
@@ -715,7 +715,7 @@ export default function SearchPage() {
               </div>
 
               <div className="mb-6">
-                <p className="mb-3 font-body text-[10px] uppercase tracking-[0.28em] text-gold">
+                <p className="mb-3 font-body text-[10px] uppercase tracking-[0.28em] text-gold-deep">
                   Category
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -742,7 +742,7 @@ export default function SearchPage() {
               </div>
 
               <div className="mb-6">
-                <p className="mb-3 font-body text-[10px] uppercase tracking-[0.28em] text-gold">
+                <p className="mb-3 font-body text-[10px] uppercase tracking-[0.28em] text-gold-deep">
                   Price
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -763,7 +763,7 @@ export default function SearchPage() {
                 <button
                   type="button"
                   onClick={resetFilters}
-                  className="mb-3 w-full py-3 text-center text-[11px] font-medium uppercase tracking-[0.2em] text-maroon hover:text-gold"
+                  className="mb-3 w-full py-3 text-center text-[11px] font-medium uppercase tracking-[0.2em] text-maroon hover:text-gold-deep"
                 >
                   Clear All
                 </button>

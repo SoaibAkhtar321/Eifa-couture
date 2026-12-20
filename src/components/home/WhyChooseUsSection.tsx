@@ -139,7 +139,7 @@ export default function WhyChooseUsSection() {
     >
       <div className="luxury-container">
         <div className="mb-8 text-center md:mb-12">
-          <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.28em] text-gold md:text-xs">
+          <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.28em] text-gold-deep md:text-xs">
             The Eifa Promise
           </span>
 
@@ -166,7 +166,7 @@ export default function WhyChooseUsSection() {
             >
               <div className="absolute left-0 right-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-gold to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
 
-              <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center text-gold transition-transform duration-300 group-hover:scale-105 md:mb-5 md:h-14 md:w-14">
+              <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center text-gold-deep transition-transform duration-300 group-hover:scale-105 md:mb-5 md:h-14 md:w-14">
                 {usp.icon}
               </div>
 

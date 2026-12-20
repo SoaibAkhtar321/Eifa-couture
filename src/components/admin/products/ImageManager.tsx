@@ -163,10 +163,12 @@ export default function ImageManager({
         }
       }}
     >
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="font-heading text-lg text-maroon">{title}</h3>
-        <label className="flex min-h-[44px] cursor-pointer items-center rounded-md border border-maroon/30 px-4 text-sm font-medium text-maroon transition hover:bg-maroon/5">
-          {isUploading ? 'Uploading…' : 'Choose photos'}
+        <button type="button" disabled={isUploading} onClick={() => fileInputRef.current?.click()}
+          className="flex min-h-11 items-center rounded-md bg-maroon px-4 text-sm font-semibold text-ivory hover:bg-maroon-dark disabled:opacity-60">
+          {isUploading ? 'Uploading…' : 'Upload photos'}
+        </button>
           <input
             ref={fileInputRef}
             type="file"
@@ -174,9 +176,9 @@ export default function ImageManager({
             multiple
             disabled={isUploading}
             onChange={(e) => handleFilesSelected(e.target.files)}
+            aria-label="Choose product photos"
             className="hidden"
           />
-        </label>
       </div>
 
       {minimum !== undefined && <PhotoCounter count={sortedImages.length} minimum={minimum} />}
@@ -222,12 +224,12 @@ export default function ImageManager({
                 </span>
               )}
 
-              <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 bg-charcoal/70 p-1.5 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
+              <div className="flex flex-wrap items-center justify-between gap-1 bg-white p-1.5">
                 {!image.is_primary && (
                   <button
                     type="button"
                     onClick={() => handleSetPrimary(image.id)}
-                    className="min-h-[44px] rounded px-2 text-xs font-medium text-ivory hover:bg-ivory/20"
+                    className="min-h-[44px] rounded px-2 text-xs font-medium text-maroon hover:bg-maroon/5"
                   >
                     Make main photo
                   </button>
@@ -235,7 +237,7 @@ export default function ImageManager({
                 <button
                   type="button"
                   onClick={() => requestDelete(image)}
-                  className="ml-auto min-h-[44px] rounded px-2 text-xs font-medium text-red-200 hover:bg-ivory/20"
+                  className="ml-auto min-h-[44px] rounded px-2 text-xs font-medium text-red-800 hover:bg-red-50"
                 >
                   Delete
                 </button>
@@ -245,7 +247,7 @@ export default function ImageManager({
         </div>
       )}
 
-      <p className="text-xs text-ink-muted">Drag photos here to add them. Drag a photo onto another to reorder. The main photo is the thumbnail.</p>
+      <p className="text-xs text-ink-muted">The main photo appears first. Drag photos to change their order.</p>
 
       <ConfirmDialog
         open={pendingDelete !== null}

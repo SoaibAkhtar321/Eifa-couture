@@ -7,6 +7,7 @@ import { useState } from 'react';
 import DataTable, { type DataTableColumn } from '@/components/admin/DataTable';
 import { deleteBanner, setBannerActive } from '@/lib/admin/banners-write';
 import { deleteBannerImages } from '@/lib/admin/banners-storage';
+import { findActiveHeroBanner } from '@/lib/hero-media';
 import type { DbBanner } from '@/types/database';
 
 interface BannerTableProps {
@@ -52,6 +53,7 @@ export default function BannerTable({ rows, error }: BannerTableProps) {
     router.refresh();
   }
 
+  const currentBannerId = findActiveHeroBanner(rows)?.id;
   const columns: DataTableColumn<DbBanner>[] = [
     {
       key: 'banner',
@@ -63,6 +65,7 @@ export default function BannerTable({ rows, error }: BannerTableProps) {
           </div>
           <div>
             <p className="font-medium text-charcoal">{row.title}</p>
+            <p className="text-xs font-medium text-ink-muted">{row.id === currentBannerId ? 'Showing on homepage · ' : ''}{row.hero_media_mode === 'video' ? 'Video / reel' : row.hero_media_mode === 'image' ? 'Single photo' : 'Original photos'}</p>
             {row.subtitle && <p className="text-xs text-ink-muted line-clamp-1">{row.subtitle}</p>}
           </div>
         </div>
@@ -70,7 +73,7 @@ export default function BannerTable({ rows, error }: BannerTableProps) {
     },
     {
       key: 'sort_order',
-      header: 'Sort',
+      header: 'Priority',
       render: (row) => row.sort_order,
     },
     {
@@ -119,7 +122,7 @@ export default function BannerTable({ rows, error }: BannerTableProps) {
             }}
             className="text-sm font-medium text-maroon hover:underline"
           >
-            Edit
+            Edit banner
           </button>
           <button
             type="button"

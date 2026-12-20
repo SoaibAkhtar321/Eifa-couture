@@ -97,7 +97,7 @@ export default async function AboutPage() {
           <div className="luxury-container">
             <div className="grid gap-10 lg:grid-cols-[0.9fr_1.1fr] lg:gap-16">
               <div>
-                <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.3em] text-gold sm:text-xs">
+                <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.3em] text-gold-deep sm:text-xs">
                   Eifa Couture
                 </span>
 
@@ -136,7 +136,7 @@ export default async function AboutPage() {
         <section className="bg-cream py-12 sm:py-16 lg:py-24">
           <div className="luxury-container">
             <div className="mb-9 text-center sm:mb-12">
-              <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.3em] text-gold sm:text-xs">
+              <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.3em] text-gold-deep sm:text-xs">
                 What We Stand For
               </span>
 
@@ -170,7 +170,7 @@ export default async function AboutPage() {
           <div className="luxury-container">
             <div className="grid gap-10 lg:grid-cols-[380px_minmax(0,1fr)] lg:gap-16">
               <div>
-                <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.3em] text-gold sm:text-xs">
+                <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.3em] text-gold-deep sm:text-xs">
                   Since 1998
                 </span>
 
@@ -220,7 +220,7 @@ export default async function AboutPage() {
               Discover Handcrafted Chikankari Made For Modern Elegance
             </h2>
 
-            <p className="mx-auto mt-5 max-w-xl text-sm leading-7 text-white/65 sm:text-base sm:leading-8">
+            <p className="mx-auto mt-5 max-w-xl text-sm leading-7 text-ivory sm:text-base sm:leading-8">
               Browse women&apos;s kurtas, men&apos;s kurtas, sarees, dupattas,
               festive pieces, and more.
             </p>
@@ -235,7 +235,7 @@ export default async function AboutPage() {
         </section>
         <section className="border-t border-beige bg-ivory py-12 sm:py-16">
           <div className="luxury-container max-w-3xl text-center">
-            <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.3em] text-gold sm:text-xs">
+            <span className="mb-3 block font-body text-[10px] uppercase tracking-[0.3em] text-gold-deep sm:text-xs">
               Buy With Confidence
             </span>
 

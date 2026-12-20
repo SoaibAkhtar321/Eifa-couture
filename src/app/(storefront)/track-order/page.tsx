@@ -13,7 +13,7 @@ export default function TrackOrderPage() {
     <main className="bg-ivory">
       <section className="border-b border-beige bg-cream">
         <div className="luxury-container py-8 lg:py-12">
-          <span className="block text-[10px] uppercase tracking-[0.3em] text-gold-dark sm:text-xs">Order Updates</span>
+          <span className="block text-[10px] uppercase tracking-[0.3em] text-gold-deep sm:text-xs">Order Updates</span>
           <h1 className="mt-2 font-heading text-4xl text-charcoal sm:text-5xl">Track Your Order</h1>
           <p className="mt-3 max-w-xl text-sm leading-7 text-ink-soft sm:text-base">
             See where your piece is — from our Lucknow atelier to your doorstep.

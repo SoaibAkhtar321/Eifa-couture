@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import AdminSidebar from './AdminSidebar';
 import AdminHeader from './AdminHeader';
@@ -18,18 +18,31 @@ export default function AdminShell({
 }) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
+  useEffect(() => {
+    if (!isSidebarOpen) return;
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setIsSidebarOpen(false); };
+    const viewport = window.matchMedia('(min-width: 1024px)');
+    const reset = () => { if (viewport.matches) setIsSidebarOpen(false); };
+    document.addEventListener('keydown', close);
+    viewport.addEventListener('change', reset);
+    return () => {
+      document.removeEventListener('keydown', close);
+      viewport.removeEventListener('change', reset);
+    };
+  }, [isSidebarOpen]);
+
   return (
     <ToastProvider>
-    <div className="min-h-screen bg-beige">
+    <div className="min-h-screen bg-cream">
       <AdminSidebar
         isOpen={isSidebarOpen}
         onClose={() => setIsSidebarOpen(false)}
         pendingReturns={pendingReturns}
       />
 
-      <div className="flex-1 flex flex-col min-w-0 lg:pl-64">
+      <div className="flex min-w-0 flex-1 flex-col lg:pl-64">
         <AdminHeader admin={admin} onMenuClick={() => setIsSidebarOpen(true)} />
-        <main className="flex-1 p-6 lg:p-8">{children}</main>
+        <main className="min-w-0 flex-1 px-3 py-5 sm:p-6 lg:p-8">{children}</main>
       </div>
     </div>
     </ToastProvider>

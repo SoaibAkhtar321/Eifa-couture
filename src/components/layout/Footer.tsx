@@ -107,7 +107,7 @@ export default async function Footer({ extraLinks = [] }: { extraLinks?: FooterL
                 EIFA COUTURE
               </span>
 
-              <span className="mt-1 font-subheading text-[11px] uppercase tracking-[0.34em] text-gold">
+              <span className="mt-1 font-subheading text-[11px] uppercase tracking-[0.34em] text-gold-deep">
                 Lucknowi Chikankari
               </span>
             </Link>
@@ -232,12 +232,12 @@ export default async function Footer({ extraLinks = [] }: { extraLinks?: FooterL
               href={DEVELOPER_CREDIT.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-maroon underline-offset-4 transition-colors hover:text-gold hover:underline"
+              className="text-maroon underline-offset-4 transition-colors hover:text-gold-deep hover:underline"
             >
               {DEVELOPER_CREDIT.name}
             </a>
             <span aria-hidden="true"> · </span>
-            <a href={DEVELOPER_CREDIT.phoneHref} className="transition-colors hover:text-gold">
+            <a href={DEVELOPER_CREDIT.phoneHref} className="transition-colors hover:text-gold-deep">
               {DEVELOPER_CREDIT.phone}
             </a>
           </p>
