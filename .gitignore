@@ -16,3 +16,11 @@ CLAUDE.md
 
 *.tsbuildinfo
 supabase/.temp/
+
+# Cloudflare local preview artifacts and secrets
+.open-next/
+.wrangler/
+.dev.vars
+.dev.vars.*
+.env.*
+!.env.example

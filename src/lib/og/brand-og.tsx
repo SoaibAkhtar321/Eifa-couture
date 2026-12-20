@@ -1,7 +1,5 @@
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
-
 import { ImageResponse } from 'next/og';
+import { playfairBase64, interBase64, logoBase64 } from './assets.generated';
 
 /**
  * Shared renderer for the dynamic share images (opengraph-image.tsx files).
@@ -18,10 +16,11 @@ const GOLD = '#C8A548';
 const GOLD_LIGHT = '#D4B96A';
 const IVORY = '#FBF5EA';
 
-// Read from disk (fetch() of file: URLs is not supported in the Node runtime).
-// next.config.ts `outputFileTracingIncludes` ships these files to production.
-function loadAsset(file: string) {
-  return readFile(path.join(process.cwd(), 'src', 'lib', 'og', file));
+// Embed the existing local binary assets at build time. Cloudflare's Worker
+// cannot read arbitrary paths from Next's standalone filesystem at runtime.
+function decodeAsset(base64: string): ArrayBuffer {
+  const bytes = Buffer.from(base64, 'base64');
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }
 
 export async function renderBrandOg({
@@ -33,12 +32,9 @@ export async function renderBrandOg({
   title: string;
   subtitle?: string;
 }) {
-  const [playfair, inter, logo] = await Promise.all([
-    loadAsset('fonts/PlayfairDisplay-SemiBold.ttf'),
-    loadAsset('fonts/Inter-Medium.ttf'),
-    loadAsset('logo.png'),
-  ]);
-  const logoSrc = `data:image/png;base64,${logo.toString('base64')}`;
+  const playfair = decodeAsset(playfairBase64);
+  const inter = decodeAsset(interBase64);
+  const logoSrc = `data:image/png;base64,${logoBase64}`;
 
   // Long collection names shrink so they never overflow the card.
   const titleSize = title.length > 34 ? 54 : title.length > 22 ? 66 : 80;
@@ -143,8 +139,8 @@ export async function renderBrandOg({
     {
       ...OG_SIZE,
       fonts: [
-        { name: 'Playfair', data: playfair.buffer.slice(playfair.byteOffset, playfair.byteOffset + playfair.byteLength) as ArrayBuffer, weight: 600, style: 'normal' },
-        { name: 'Inter', data: inter.buffer.slice(inter.byteOffset, inter.byteOffset + inter.byteLength) as ArrayBuffer, weight: 500, style: 'normal' },
+        { name: 'Playfair', data: playfair, weight: 600, style: 'normal' },
+        { name: 'Inter', data: inter, weight: 500, style: 'normal' },
       ],
     }
   );
