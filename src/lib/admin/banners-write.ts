@@ -16,9 +16,11 @@
 
 import { createClient as createBrowserClient } from '@/lib/supabase/client';
 import type { DbBanner } from '@/types/database';
+import type { HeroMediaMode } from '@/lib/hero-media';
 
 export interface BannerInput {
   id?: string;
+  hero_media_mode: HeroMediaMode;
   title: string;
   subtitle: string;
   image_url: string;

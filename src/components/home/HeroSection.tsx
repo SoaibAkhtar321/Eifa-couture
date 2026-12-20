@@ -7,9 +7,11 @@ import { motion, useReducedMotion, useScroll, useSpring, useTransform } from 'fr
 
 import { useIsDesktop } from '@/hooks/useMediaQuery';
 import type { DbBanner } from '@/types/database';
+import { resolveHeroMedia } from '@/lib/hero-media';
+import { HeroPoster, HeroVideo } from './HeroMedia';
 
 /** Banner fields the hero reads (text and links managed in Admin → Banners). */
-export type HeroBanner = Pick<DbBanner, 'title' | 'subtitle' | 'link_url' | 'cta_label'>;
+export type HeroBanner = Pick<DbBanner, 'title' | 'subtitle' | 'link_url' | 'cta_label' | 'hero_media_mode' | 'image_url' | 'mobile_image_url' | 'video_url'>;
 
 const AUDIENCE_TILES = [
   { key: 'women', href: '/women', label: 'For Women', sub: 'Sarees & suits', image: '/images/collections/women.png' },
@@ -52,6 +54,10 @@ export default function HeroSection({
   banner?: HeroBanner | null;
   panelImages?: HeroPanelImages;
 }) {
+  const media = resolveHeroMedia(banner);
+  const isSlideshow = media.mode === 'slideshow';
+  const isVideo = media.mode === 'video';
+
   // `maxSeen`: only mount the looks already shown (plus the next one) so a
   // phone downloads 1–2 hero images up front instead of all four.
   const [{ look, maxSeen }, setSlide] = useState({ look: 0, maxSeen: 0 });
@@ -64,7 +70,7 @@ export default function HeroSection({
   const isDesktop = useIsDesktop();
 
   useEffect(() => {
-    if (reduce || paused || hovered) return;
+    if (!isSlideshow || reduce || paused || hovered) return;
     const timer = window.setInterval(
       () =>
         setSlide((s) => {
@@ -74,10 +80,10 @@ export default function HeroSection({
       ROTATE_MS
     );
     return () => window.clearInterval(timer);
-  }, [reduce, paused, hovered]);
+  }, [isSlideshow, reduce, paused, hovered]);
 
   // Scroll-linked parallax is a subtle desktop-only flourish.
-  const parallax = !reduce && isDesktop;
+  const parallax = isSlideshow && !reduce && isDesktop;
 
   const { scrollYProgress } = useScroll({ target: sectionRef, offset: ['start start', 'end start'] });
   const progress = useSpring(scrollYProgress, { stiffness: 90, damping: 24, mass: 0.4 });
@@ -99,13 +105,20 @@ export default function HeroSection({
         {/* Visual: rotating looks with parallax + karigar inset */}
         <motion.div
           style={parallax ? { y: frameY } : undefined}
-          className="relative min-w-0 lg:order-2"
+          className={`relative min-w-0 lg:order-2 ${isVideo ? 'flex justify-center' : ''}`}
         >
           <motion.div
             onMouseEnter={() => setHovered(true)}
             onMouseLeave={() => setHovered(false)}
-            className="relative aspect-[4/5] max-h-[49svh] w-full overflow-hidden rounded-xl border border-gold/30 bg-espresso sm:aspect-[5/4] sm:max-h-none lg:aspect-[5/5.2] lg:rounded-[1.75rem] lg:shadow-[0_20px_55px_rgba(0,0,0,0.25)]"
+            className={`relative w-full overflow-hidden rounded-xl border border-gold/30 bg-espresso lg:rounded-[1.75rem] lg:shadow-[0_20px_55px_rgba(0,0,0,0.25)] ${isVideo
+              ? 'aspect-[9/16] max-w-[min(100%,calc(58svh*9/16))] sm:max-w-[min(100%,calc(64svh*9/16))] lg:max-w-[min(100%,calc(72svh*9/16))]'
+              : 'aspect-[4/5] max-h-[49svh] sm:aspect-[5/4] sm:max-h-none lg:aspect-[5/5.2]'}`}
           >
+            {media.mode === 'video' ? (
+              <HeroVideo key={media.video} video={media.video} image={media.image} mobileImage={media.mobileImage} alt="Eifa Couture collection" priority />
+            ) : media.mode === 'image' ? (
+              <HeroPoster key={media.image + media.mobileImage} image={media.image} mobileImage={media.mobileImage} alt="Eifa Couture collection" priority />
+            ) : (
             <motion.div
               style={parallax ? { y: imageY, scale: imageScale } : undefined}
               className="absolute inset-0 will-change-transform"
@@ -127,12 +140,13 @@ export default function HeroSection({
                 ) : null
               )}
             </motion.div>
+            )}
 
-            <span className="absolute left-3 top-3 rounded-full bg-espresso/70 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-gold-light backdrop-blur sm:hidden">
+            {!isVideo && <span className="absolute left-3 top-3 rounded-full bg-espresso/70 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-gold-light backdrop-blur sm:hidden">
               ✦ Since 1998 · Lucknow
-            </span>
+            </span>}
 
-            <div className="absolute bottom-3 right-3 flex items-center rounded-full bg-espresso/90 px-1 text-ivory">
+            {isSlideshow && <div className="absolute bottom-3 right-3 flex items-center rounded-full bg-espresso/90 px-1 text-ivory">
               {LOOKS.map((item, i) => (
                 <button
                   key={item.src}
@@ -153,11 +167,11 @@ export default function HeroSection({
                 >
                   <span aria-hidden="true">{paused ? '▶' : 'Ⅱ'}</span>
               </button>
-            </div>
+            </div>}
           </motion.div>
 
           {/* Karigar inset — the craft behind the brand (tablet/desktop only) */}
-          <motion.figure
+          {!isVideo && <motion.figure
             style={parallax ? { y: insetY } : undefined}
             className="absolute -bottom-6 left-3 hidden w-[34%] overflow-hidden rounded-2xl border-4 border-espresso bg-ivory shadow-[0_18px_40px_rgba(0,0,0,0.5)] sm:block lg:-bottom-8 lg:-left-6 lg:w-[38%]"
           >
@@ -173,7 +187,7 @@ export default function HeroSection({
             <figcaption className="px-3 py-2 text-[10px] uppercase tracking-[0.18em] text-maroon sm:text-[11px]">
               Every stitch by hand
             </figcaption>
-          </motion.figure>
+          </motion.figure>}
         </motion.div>
 
         {/* Story — separate from the image on every screen size. */}
@@ -323,7 +337,7 @@ export default function HeroSection({
 
       {/* Moving heritage ribbon */}
       <div className="relative overflow-hidden border-y border-gold/30 bg-espresso py-2 text-ivory sm:py-3" aria-hidden="true">
-        <div className={`flex w-max gap-10 whitespace-nowrap motion-reduce:animate-none ${paused ? '' : 'animate-[eifa-marquee_32s_linear_infinite]'}`}>
+        <div className={`flex w-max gap-10 whitespace-nowrap motion-reduce:animate-none ${paused || !isSlideshow ? '' : 'animate-[eifa-marquee_32s_linear_infinite]'}`}>
           {[...MARQUEE, ...MARQUEE].map((text, i) => (
             <span key={i} className="flex items-center gap-10 font-subheading text-sm italic tracking-wide sm:text-lg">
               {text}

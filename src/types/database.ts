@@ -370,6 +370,7 @@ export interface DbReview {
 }
 
 export interface DbBanner {
+  hero_media_mode?: import('@/lib/hero-media').HeroMediaMode;
   id: string;
   title: string;
   subtitle: string;

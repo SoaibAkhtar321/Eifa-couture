@@ -8,6 +8,7 @@
    ============================================ */
 
 import { z } from 'zod';
+import { HERO_MEDIA_MODES, isHeroImageUrl, isHeroVideoUrl } from '@/lib/hero-media';
 
 /** Minimum number of product-level photos an active product must have. */
 export const MIN_PRODUCT_IMAGES = 3;
@@ -228,11 +229,15 @@ export const bannerFormSchema = z
   .object({
     title: z.string().trim().min(1, 'Title is required').max(200, 'Title is too long'),
     subtitle: z.string().trim().max(300, 'Keep it under 300 characters').default(''),
-    image_url: z.string().trim().min(1, 'Upload a desktop image').url('Upload a desktop image'),
+    hero_media_mode: z.enum(HERO_MEDIA_MODES).default('slideshow'),
+    image_url: z.string().trim().min(1, 'Upload a desktop image').refine(
+      isHeroImageUrl,
+      'Upload a desktop image'
+    ),
     mobile_image_url: z
       .string()
       .trim()
-      .url('Enter a valid URL')
+      .refine(isHeroImageUrl, 'Upload a mobile image')
       .nullable()
       .or(z.literal('').transform(() => null))
       .default(null),
@@ -247,7 +252,6 @@ export const bannerFormSchema = z
     video_url: z
       .string()
       .trim()
-      .url('Enter a valid https:// video link')
       .nullable()
       .or(z.literal('').transform(() => null))
       .default(null),
@@ -265,6 +269,9 @@ export const bannerFormSchema = z
     ends_at: z.string().trim().default(''),
   })
   .superRefine((data, ctx) => {
+    if (data.hero_media_mode === 'video' && !isHeroVideoUrl(data.video_url)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Upload a video or enter a direct public Supabase MP4/WebM URL.', path: ['video_url'] });
+    }
     if (data.starts_at && Number.isNaN(Date.parse(data.starts_at))) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Enter a valid start date', path: ['starts_at'] });
     }
