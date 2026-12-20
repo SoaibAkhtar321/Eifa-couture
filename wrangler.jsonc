@@ -1,23 +1,17 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "eifa-couture-storefront-preview",
-  "main": "./cloudflare-preview-worker.mjs",
+  "name": "eifa-couture",
+  "main": ".open-next/worker.js",
   "compatibility_date": "2026-12-15",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
-  "minify": true,
-  "workers_dev": false,
+  "keep_vars": true,
+  "workers_dev": true,
   "preview_urls": false,
+  "minify": true,
   "assets": {
     "directory": ".open-next/assets",
-    "binding": "ASSETS",
-    "html_handling": "none",
-    "not_found_handling": "none",
-    "run_worker_first": true
+    "binding": "ASSETS"
   },
   "images": { "binding": "IMAGES" },
-  "vars": {
-    "NEXT_PUBLIC_SUPABASE_URL": "http://127.0.0.1:54321",
-    "NEXT_PUBLIC_SUPABASE_ANON_KEY": "storefront-preview-placeholder"
-  },
-  "secrets": { "required": [] }
+  "observability": { "enabled": true }
 }
