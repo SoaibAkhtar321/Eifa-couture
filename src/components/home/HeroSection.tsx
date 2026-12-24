@@ -111,6 +111,19 @@ export default function HeroSection({ banner = null }: {
         {isVideo && <p className="order-3 px-5 py-4 text-center text-sm leading-relaxed text-ivory md:hidden">{subtitle}</p>}
       </div>
 
+      <dl aria-label="Eifa Couture heritage" className="mx-auto grid w-full max-w-[850px] grid-cols-3 divide-x divide-gold/25 border-t border-gold/30 px-3 py-5 text-center sm:px-6 sm:py-6">
+        {[
+          { value: '1998', label: 'Family atelier' },
+          { value: '1,000+', label: 'Karigars' },
+          { value: '36', label: 'Hand stitches' },
+        ].map(({ value, label }) => (
+          <div key={label} className="flex min-w-0 flex-col gap-1 px-1 sm:px-3">
+            <dt className="order-2 text-[11px] leading-snug text-ivory sm:text-sm">{label}</dt>
+            <dd className="order-1 font-heading text-xl font-semibold leading-tight tabular-nums text-gold-light sm:text-3xl">{value}</dd>
+          </div>
+        ))}
+      </dl>
+
       <nav aria-label="Shop by collection" className="border-t border-gold/30 px-4">
         <ul className="mx-auto grid max-w-[780px] grid-cols-3 divide-x divide-gold/25">
           {AUDIENCE_LINKS.map((item) => (
