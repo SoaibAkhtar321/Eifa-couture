@@ -1,3 +1,4 @@
+import { readBoundedJson } from '@/lib/request-body';
 /* ============================================
    EIFA COUTURE — Customer Return / Exchange Request Route
    ============================================
@@ -53,7 +54,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     );
   }
 
-  const json = await request.json().catch(() => null);
+  const json = await readBoundedJson(request);
   const parsed = bodySchema.safeParse(json);
   if (!parsed.success) {
     return NextResponse.json({ error: { message: 'Invalid request.' } }, { status: 400 });

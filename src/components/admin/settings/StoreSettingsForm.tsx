@@ -209,7 +209,7 @@ export default function StoreSettingsForm({ settings }: StoreSettingsFormProps) 
                 <input
                   ref={logoInputRef}
                   type="file"
-                  accept="image/jpeg,image/png,image/webp,image/svg+xml"
+                  accept="image/jpeg,image/png,image/webp"
                   className="hidden"
                   onChange={(e) => handleAssetSelected(e.target.files?.[0], 'logo')}
                 />
@@ -233,7 +233,7 @@ export default function StoreSettingsForm({ settings }: StoreSettingsFormProps) 
                 <input
                   ref={faviconInputRef}
                   type="file"
-                  accept="image/png,image/x-icon,image/vnd.microsoft.icon,image/svg+xml"
+                  accept="image/png,image/x-icon,image/vnd.microsoft.icon"
                   className="hidden"
                   onChange={(e) => handleAssetSelected(e.target.files?.[0], 'favicon')}
                 />

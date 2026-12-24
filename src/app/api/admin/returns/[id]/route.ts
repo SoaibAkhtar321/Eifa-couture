@@ -1,3 +1,4 @@
+import { readBoundedJson } from '@/lib/request-body';
 /* ============================================
    EIFA COUTURE — Admin Return Workflow Route
    ============================================
@@ -34,6 +35,7 @@ import { z } from 'zod';
 
 import { logAdminAction } from '@/lib/admin/audit-log';
 import { rateLimit, rateLimitResponseHeaders, RATE_LIMITS } from '@/lib/rate-limit';
+import { recordRefundResult } from '@/lib/refund-result';
 import { createRazorpayRefund } from '@/lib/razorpay';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
@@ -112,6 +114,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     .from('profiles')
     .select('role')
     .eq('id', user.id)
+    .eq('is_active', true)
+    .is('deleted_at', null)
     .single();
 
   const role = (profile as { role: UserRole } | null)?.role;
@@ -127,7 +131,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     );
   }
 
-  const json = await request.json().catch(() => null);
+  const json = await readBoundedJson(request);
   const parsed = bodySchema.safeParse(json);
   if (!parsed.success) return fail(400, 'Invalid request body.');
 
@@ -271,29 +275,12 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
           },
         });
         razorpayRefundId = result.razorpayRefundId;
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'Razorpay refund request failed.';
-        await service.rpc('finalize_refund', {
-          p_refund_id: refundId,
-          p_status: 'failed',
-          p_razorpay_refund_id: null,
-          p_error_message: message,
-        });
-        return fail(502, message);
-      }
-
-      const { error: finalizeError } = await service.rpc('finalize_refund', {
-        p_refund_id: refundId,
-        p_status: 'processed',
-        p_razorpay_refund_id: razorpayRefundId,
-        p_error_message: null,
-      });
-
-      if (finalizeError) {
-        return fail(
-          500,
-          'Refund was processed by Razorpay but could not be recorded. Reference: ' + razorpayRefundId
-        );
+        const recorded = await recordRefundResult(service, refundId, Math.round(amount * 100), result);
+        if (recorded.status !== 'processed') {
+          return fail(409, 'Refund is not confirmed. Refresh this return after the provider updates its status.');
+        }
+      } catch {
+        return fail(503, 'Refund outcome requires reconciliation. Do not start a new refund.');
       }
 
       refundAmount = amount;

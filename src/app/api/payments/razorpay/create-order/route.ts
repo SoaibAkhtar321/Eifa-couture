@@ -1,3 +1,4 @@
+import { readBoundedJson } from '@/lib/request-body';
 /* ============================================
    EIFA COUTURE — Razorpay Create-Order Route
    ============================================
@@ -25,7 +26,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 
-import { createRazorpayOrder } from '@/lib/razorpay';
+import { createRazorpayOrder, getRazorpayInstance } from '@/lib/razorpay';
 import { getClientIp, rateLimit, rateLimitResponseHeaders, RATE_LIMITS } from '@/lib/rate-limit';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
@@ -46,7 +47,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const json = await request.json().catch(() => null);
+  const json = await readBoundedJson(request);
   const parsed = bodySchema.safeParse(json);
 
   if (!parsed.success) {
@@ -69,7 +70,7 @@ export async function POST(request: NextRequest) {
 
   const { data: order, error: fetchError } = await supabase
     .from('orders')
-    .select('id, order_number, total, status, cancelled_by, payment_status, payment_provider, payment_provider_ref')
+    .select('id, order_number, total, status, cancelled_by, payment_status, payment_provider, payment_provider_ref, stock_settled_at')
     .eq('id', orderId)
     .eq('user_id', user.id)
     .maybeSingle<
@@ -83,6 +84,7 @@ export async function POST(request: NextRequest) {
         | 'payment_status'
         | 'payment_provider'
         | 'payment_provider_ref'
+        | 'stock_settled_at'
       >
     >();
 
@@ -97,7 +99,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  if (order.payment_status === 'paid') {
+  if (['paid', 'partially_refunded', 'refunded'].includes(order.payment_status)) {
     return NextResponse.json(
       { error: { message: 'This order has already been paid.' } },
       { status: 409 }
@@ -108,143 +110,71 @@ export async function POST(request: NextRequest) {
   // not be payable again — otherwise a late payment would settle and
   // bring it back to life. System expiry (cancelled_by = 'system')
   // stays retryable, as before.
-  if (order.status === 'cancelled' && (order.cancelled_by === 'customer' || order.cancelled_by === 'admin')) {
+  if (order.status === 'cancelled' || order.stock_settled_at !== null) {
     return NextResponse.json(
       { error: { message: 'This order was cancelled. Please place a new order.' } },
       { status: 409 }
     );
   }
 
-  // Idempotent replay: a Razorpay order already exists for this
-  // internal order (e.g. duplicate client call, refreshed checkout
-  // page). Re-fetch it from Razorpay rather than creating a second
-  // one, so retries never produce two live payment intents.
+  const amountInPaise = Math.round(Number(order.total) * 100);
+  if (!Number.isSafeInteger(amountInPaise) || amountInPaise <= 0) {
+    return NextResponse.json({ error: { message: 'Invalid order total.' } }, { status: 400 });
+  }
+
+  const pending = () => NextResponse.json(
+    { error: { message: 'Payment preparation is pending. Refresh shortly or contact support if it persists.' } },
+    { status: 503 }
+  );
+
   if (order.payment_provider_ref) {
     try {
-      const instance = (await import('@/lib/razorpay')).getRazorpayInstance();
-      const existing = await instance.orders.fetch(order.payment_provider_ref);
-
-      // Only log this as a genuine "retry" when the previous attempt
-      // actually failed — a plain page refresh on a still-pending order
-      // isn't a retry and shouldn't spam the timeline. Best-effort: a
-      // logging failure here must not block the customer from paying.
-      if (order.payment_status === 'failed') {
-        const { error: historyError } = await createServiceClient()
-          .from('order_status_history')
-          .insert({
-            order_id: order.id,
-            event_type: 'payment_retried',
-            actor_type: 'customer',
-            actor_id: user.id,
-          });
-
-        if (historyError) {
-          console.error('Failed to record payment_retried history:', historyError.message);
-        }
-      }
-
+      const existing = await getRazorpayInstance().orders.fetch(order.payment_provider_ref);
+      if (existing.id !== order.payment_provider_ref || Number(existing.amount) !== amountInPaise ||
+          existing.currency !== 'INR' || existing.status === 'paid') return pending();
       return NextResponse.json({
-        razorpayOrderId: existing.id,
-        amount: Number(existing.amount),
-        currency: existing.currency,
-        orderNumber: order.order_number,
+        razorpayOrderId: existing.id, amount: amountInPaise,
+        currency: existing.currency, orderNumber: order.order_number,
       });
     } catch {
-      // Fall through and create a fresh one if the stored ref is
-      // somehow no longer valid on Razorpay's side (shouldn't happen
-      // in practice, but don't hard-fail the checkout over it).
+      // Never replace a payment reference after a transient gateway error.
+      return pending();
     }
   }
 
-  const amountInPaise = Math.round(Number(order.total) * 100);
+  // Atomically claim the order before contacting the external service.
+  // Never clear a claim on ambiguous failures: the provider might have
+  // created an order even when the HTTP response was lost.
+  const service = createServiceClient();
+  const { data: claimed, error: claimError } = await service.from('orders')
+    .update({ payment_creation_claimed_at: new Date().toISOString() })
+    .eq('id', order.id).eq('user_id', user.id)
+    .eq('status', order.status).eq('payment_status', order.payment_status)
+    .is('stock_settled_at', null).is('payment_provider_ref', null).is('payment_creation_claimed_at', null)
+    .select('id').maybeSingle();
+  if (claimError || !claimed) return pending();
 
-  if (!Number.isFinite(amountInPaise) || amountInPaise <= 0) {
-    return NextResponse.json(
-      { error: { message: 'Order total is invalid for payment.' } },
-      { status: 400 }
-    );
-  }
-
-  let razorpayOrder;
   try {
-    razorpayOrder = await createRazorpayOrder({
-      amountInPaise,
-      internalOrderId: order.id,
-      orderNumber: order.order_number,
+    const intent = await createRazorpayOrder({
+      amountInPaise, internalOrderId: order.id, orderNumber: order.order_number,
     });
-  } catch (razorpayError) {
-    console.error('[create-order] Razorpay order creation failed:', razorpayError);
-    return NextResponse.json(
-      { error: { message: 'Could not initiate payment. Please try again.' } },
-      { status: 502 }
-    );
-  }
-
-  // Service-role write: payment_provider_ref has no client-writable
-  // RLS policy by design (see migration 0015 notes), so only trusted
-  // server code can set it.
-  let serviceClient: ReturnType<typeof createServiceClient>;
-  try {
-    serviceClient = createServiceClient();
-  } catch (configError) {
-    console.error('[create-order] Service client misconfigured:', configError);
-    return NextResponse.json(
-      { error: { message: 'Payment service is not configured. Please contact support.' } },
-      { status: 500 }
-    );
-  }
-
-  const { data: linkedRows, error: updateError } = await serviceClient
-    .from('orders')
-    .update({ payment_provider_ref: razorpayOrder.razorpayOrderId })
-    .eq('id', order.id)
-    .select('id');
-
-  // A zero-row update means the order id matched nothing; treat it as a
-  // failure too, otherwise the customer would pay for an unlinked order.
-  if (updateError || !linkedRows || linkedRows.length === 0) {
-    console.error('[create-order] Failed to link Razorpay order to order row:', {
-      orderId: order.id,
-      razorpayOrderId: razorpayOrder.razorpayOrderId,
-      code: updateError?.code,
-      message: updateError?.message,
-      details: updateError?.details,
-      hint: updateError?.hint,
-      rowsUpdated: linkedRows?.length ?? 0,
+    if (intent.amount !== amountInPaise || intent.currency !== 'INR') return pending();
+    const { data: linked, error: linkError } = await service.from('orders')
+      .update({ payment_provider_ref: intent.razorpayOrderId })
+      .eq('id', order.id).is('payment_provider_ref', null)
+      .select('status, cancelled_by, payment_status').maybeSingle();
+    if (linkError || !linked || linked.status === 'cancelled' ||
+        ['paid', 'partially_refunded', 'refunded'].includes(linked.payment_status)) return pending();
+    await service.from('order_status_history').insert({
+      order_id: order.id, event_type: 'razorpay_order_created',
+      actor_type: 'customer', actor_id: user.id,
     });
-
-    // Dev-only: surface the real cause in the UI so it is visible without
-    // digging through the terminal. Never exposed in production.
-    const devDetail =
-      process.env.NODE_ENV !== 'production' && updateError
-        ? ` [dev: ${updateError.code ?? 'no-code'} ${updateError.message}]`
-        : '';
-
-    return NextResponse.json(
-      { error: { message: `Could not link payment to order. Please try again.${devDetail}` } },
-      { status: 500 }
-    );
+    return NextResponse.json({
+      razorpayOrderId: intent.razorpayOrderId, amount: intent.amount,
+      currency: intent.currency, orderNumber: order.order_number,
+    });
+  } catch {
+    console.error('[create-order] Payment preparation requires reconciliation.');
+    return pending();
   }
-
-  // Best-effort audit row: the Razorpay order is now linked, which is
-  // the "payment initiated" moment. This never blocks checkout — a
-  // logging failure here shouldn't stop the customer from paying.
-  const { error: historyError } = await serviceClient.from('order_status_history').insert({
-    order_id: order.id,
-    event_type: 'razorpay_order_created',
-    actor_type: 'customer',
-    actor_id: user.id,
-    notes: null,
-  });
-
-  if (historyError) {
-    console.error('Failed to record order status history:', historyError.message);
-  }
-
-  return NextResponse.json({
-    razorpayOrderId: razorpayOrder.razorpayOrderId,
-    amount: razorpayOrder.amount,
-    currency: razorpayOrder.currency,
-    orderNumber: order.order_number,
-  });
 }

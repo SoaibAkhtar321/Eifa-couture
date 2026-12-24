@@ -12,10 +12,9 @@
    - Signed in → signed out: drop local cart state back to an empty
      guest cart, so the next guest on this device never sees the
      previous user's items.
-   - App loads with an existing session: hydrate straight from the
-     server (skips the merge step — there's nothing local to merge on
-     a fresh load, and a stale localStorage cart from a previous
-     guest session should not silently re-attach to this account).
+   - Existing session on first load: merge only the guest-only persisted
+     bag, then hydrate the account's cart. Signed-in content is not cached
+     across reloads, so OAuth return cannot merge another account's bag.
 
    Tracks the previous user id in a ref purely to detect *transitions*
    (null → id, id → null) rather than re-running on every render while
@@ -49,7 +48,7 @@ export default function CartSyncProvider({
     if (prevUserId === undefined) {
       previousUserId.current = currentUserId;
       if (currentUserId) {
-        void hydrateFromServer(currentUserId);
+        void mergeGuestCartToServer(currentUserId);
       }
       return;
     }

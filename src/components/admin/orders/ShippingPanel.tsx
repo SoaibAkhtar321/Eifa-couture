@@ -49,7 +49,7 @@ export default function ShippingPanel({ orderId }: { orderId: string }) {
   async function save(event: FormEvent) {
     event.preventDefault();
     const trimmedUrl = url.trim();
-    if (trimmedUrl && !/^https?:\/\//i.test(trimmedUrl)) {
+    if (trimmedUrl && !/^https:\/\/[^\s]+$/i.test(trimmedUrl)) {
       setMessage('Tracking link must start with https://');
       return;
     }

@@ -1,3 +1,4 @@
+import { readBoundedText } from '@/lib/request-body';
 /* ============================================
    EIFA COUTURE — Contact form route handler
    ============================================
@@ -35,8 +36,8 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const raw = await request.text().catch(() => '');
-  if (!raw || raw.length > MAX_BODY_BYTES) return fail('Please check your message and try again.', 400);
+  const raw = await readBoundedText(request, MAX_BODY_BYTES);
+  if (!raw) return fail('Please check your message and try again.', 400);
 
   let json: unknown;
   try {

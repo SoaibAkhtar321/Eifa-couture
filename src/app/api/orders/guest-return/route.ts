@@ -1,3 +1,4 @@
+import { readBoundedJson } from '@/lib/request-body';
 /* ============================================
    EIFA COUTURE — Guest return / exchange request
    ============================================
@@ -37,7 +38,7 @@ const bodySchema = z.object({
 });
 
 export async function POST(request: NextRequest) {
-  const json = await request.json().catch(() => null);
+  const json = await readBoundedJson(request);
 
   const credentials = guestCredentialsSchema.safeParse(json);
   if (!credentials.success) return guestNotFound();

@@ -3,8 +3,7 @@
 /* ============================================
    EIFA COUTURE — Cart Store (Zustand)
    Guest carts persist to localStorage; signed-in carts persist to
-   Supabase (`cart_items`), with localStorage kept only as an
-   optimistic-UI cache so the drawer never flashes empty on reload.
+   Supabase (`cart_items`). Only guest data is persisted on the device.
 
    Pricing: every line item carries its own `unitPrice`, a snapshot of
    the selected variant's resolved price (`price_override ?? product.
@@ -29,7 +28,7 @@ import { resolveVariantPrice } from "@/lib/utils";
 import type { CartItem, Product } from "@/types";
 
 const CART_STORAGE_KEY = "eifa-couture-cart";
-const CART_STORAGE_VERSION = 4;
+const CART_STORAGE_VERSION = 5;
 
 // Hard outer ceiling regardless of stock — sanity limit, not a business
 // target. Real availability (passed in as `availableStock`) is the
@@ -98,6 +97,8 @@ function clampQuantity(quantity: number, ceiling: number) {
 function getCartItemKey(productId: string, size: string, color: string) {
   return `${productId}-${size}-${color}`;
 }
+
+let syncGeneration = 0;
 
 export const useCartStore = create<CartState>()(
   persist(
@@ -239,7 +240,7 @@ export const useCartStore = create<CartState>()(
       },
 
       mergeGuestCartToServer: async (userId: string) => {
-        set({ isSyncing: true });
+        const generation = ++syncGeneration;
 
         const guestLines: GuestCartLine[] = get().items.map((item) => ({
           productId: item.product.id,
@@ -248,26 +249,33 @@ export const useCartStore = create<CartState>()(
           quantity: item.quantity,
         }));
 
+        set({ items: [], userId, isSyncing: true });
+        try {
         await mergeGuestCartIntoServer(userId, guestLines);
         const serverItems = await fetchServerCart(
           createClient(),
           userId
         );
 
-        set({ items: serverItems, userId, isSyncing: false });
+        if (generation === syncGeneration) set({ items: serverItems, userId, isSyncing: false });
+        } catch {
+          if (generation === syncGeneration) set({ isSyncing: false });
+        }
       },
 
       resetToGuest: () => {
+        syncGeneration++;
         set({ items: [], userId: null, isSyncing: false });
       },
 
       hydrateFromServer: async (userId) => {
-        set({ isSyncing: true });
+        const generation = ++syncGeneration;
+        set({ items: [], userId, isSyncing: true });
         const serverItems = await fetchServerCart(
           createClient(),
           userId
         );
-        set({ items: serverItems, userId, isSyncing: false });
+        if (generation === syncGeneration) set({ items: serverItems, userId, isSyncing: false });
       },
     }),
     {
@@ -277,15 +285,13 @@ export const useCartStore = create<CartState>()(
       // Version 4 resets old persisted cart data once — the CartItem
       // shape gained a required `unitPrice` field, so stale v3 records
       // (no unitPrice) can't be trusted to rehydrate correctly.
-      migrate: () => {
-        return { items: [], userId: null, isSyncing: false };
-      },
-
-      // `userId`/`isSyncing` are runtime sync state, not cart content —
-      // never persist them, or a stale userId could survive a
-      // sign-out and misattribute a later guest's cart writes.
+      // Older caches lacked an ownership marker. Discard them once so
+      // another user's saved cart/wishlist cannot be merged.
+      migrate: () => ({ items: [], userId: null, isSyncing: false }),
+      // Only actual guest content is persisted. Signed-in items are
+      // hydrated from the user's server data.
       partialize: (state) => ({
-        items: state.items,
+        items: state.userId === null && !state.isSyncing ? state.items : [],
       }),
     }
   )

@@ -12,7 +12,7 @@
    ============================================ */
 
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { TextField, TextareaField } from '@/components/admin/FormField';
 import { formatPrice, formatDate } from '@/lib/utils';
@@ -52,6 +52,8 @@ export default function RefundPanel({
 }: RefundPanelProps) {
   const router = useRouter();
 
+  const requestId = useRef<string | null>(null);
+  const inFlight = useRef(false);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [refundType, setRefundType] = useState<'full' | 'partial'>('full');
   const [amountInput, setAmountInput] = useState(refundableAmount.toFixed(2));
@@ -63,9 +65,10 @@ export default function RefundPanel({
     paymentProvider === 'razorpay' &&
     Boolean(razorpayPaymentId) &&
     (paymentStatus === 'paid' || paymentStatus === 'partially_refunded') &&
-    refundableAmount > 0;
+    refundableAmount > 0 && !refunds.some((refund) => refund.status === 'processing');
 
   function openForm() {
+    requestId.current = crypto.randomUUID();
     setRefundType('full');
     setAmountInput(refundableAmount.toFixed(2));
     setReason('');
@@ -75,6 +78,7 @@ export default function RefundPanel({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (inFlight.current) return;
     setFormError(null);
 
     const amount = refundType === 'full' ? refundableAmount : Number(amountInput);
@@ -93,6 +97,7 @@ export default function RefundPanel({
     );
     if (!confirmed) return;
 
+    inFlight.current = true;
     setIsSubmitting(true);
 
     try {
@@ -100,7 +105,8 @@ export default function RefundPanel({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          amount: refundType === 'full' ? undefined : amount,
+          amount,
+          requestId: requestId.current,
           reason: reason.trim() || undefined,
         }),
       });
@@ -113,12 +119,20 @@ export default function RefundPanel({
         return;
       }
 
+      if (json?.status === 'failed') {
+        setFormError('The payment provider declined the refund. Refresh the order before starting another attempt.');
+        setIsSubmitting(false);
+        router.refresh();
+        return;
+      }
       setIsFormOpen(false);
       setIsSubmitting(false);
       router.refresh();
     } catch {
       setFormError('Could not reach the server. Please check your connection and try again.');
       setIsSubmitting(false);
+    } finally {
+      inFlight.current = false;
     }
   }
 

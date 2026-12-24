@@ -36,7 +36,7 @@ function validateFile(file: File): string | null {
   if (!ALLOWED_TYPES.includes(file.type)) {
     return `${file.name}: only JPEG, PNG, or WebP images are allowed.`;
   }
-  if (file.size > MAX_FILE_SIZE) {
+  if (file.size <= 0 || file.size > MAX_FILE_SIZE) {
     return `${file.name}: file is larger than 5MB.`;
   }
   return null;

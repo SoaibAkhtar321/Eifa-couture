@@ -9,7 +9,7 @@ import { updateOrderStatus } from '@/lib/admin/orders-actions';
 import { canAdminTransition } from '@/lib/order-policy';
 import type { OrderStatus } from '@/types/database';
 
-const RESTOCK_STATUSES: OrderStatus[] = ['cancelled', 'refunded'];
+const RESTOCK_STATUSES: OrderStatus[] = ['cancelled'];
 
 export default function OrderStatusUpdate({
   orderId,
@@ -49,7 +49,7 @@ export default function OrderStatusUpdate({
 
     if (
       RESTOCK_STATUSES.includes(next) &&
-      !confirm(`Set status to "${next.replace(/_/g, ' ')}"? This will restock inventory for this order's items.`)
+      !confirm(`Set status to "${next.replace(/_/g, ' ')}"? Unpaid reservations will be released. Paid orders must be refunded first; stock is restored only where safe.`)
     ) {
       return;
     }

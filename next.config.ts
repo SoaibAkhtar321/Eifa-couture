@@ -1,6 +1,8 @@
 import type { NextConfig } from 'next';
 
-const supabaseHostname = 'uipdsrgzqvwezkghxdih.supabase.co';
+import { getPublicSupabaseHostname } from './src/lib/supabase/public-host';
+
+const supabaseHostname = getPublicSupabaseHostname();
 
 // CSP intentionally lists only origins this app actually talks to
 // today (Supabase + the demo image CDNs already in `images.remotePatterns`

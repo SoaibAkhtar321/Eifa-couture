@@ -45,45 +45,25 @@ export async function fetchAddresses(userId: string) {
 
 export async function createAddress(userId: string, rawInput: AddressInput) {
   const supabase = createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (user?.id !== userId) return { data: null as DbAddress | null, error: { message: 'Not authorized.' } };
   const phone = normalizeIndianPhone(rawInput.phone);
   if (!phone) return { data: null as DbAddress | null, error: { message: PHONE_ERROR_MESSAGE } };
   const input = { ...rawInput, phone };
 
-  if (input.is_default) {
-    await supabase.from('addresses').update({ is_default: false }).eq('user_id', userId);
-  }
-
-  const { data, error } = await supabase
-    .from('addresses')
-    .insert({ ...input, user_id: userId })
-    .select()
-    .single();
-
+  const { data, error } = await supabase.rpc('save_my_address', { p_id: null, p_input: input });
   return { data: data as DbAddress | null, error };
 }
 
 export async function updateAddress(userId: string, id: string, rawInput: AddressInput) {
   const supabase = createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (user?.id !== userId) return { data: null as DbAddress | null, error: { message: 'Not authorized.' } };
   const phone = normalizeIndianPhone(rawInput.phone);
   if (!phone) return { data: null as DbAddress | null, error: { message: PHONE_ERROR_MESSAGE } };
   const input = { ...rawInput, phone };
 
-  if (input.is_default) {
-    await supabase
-      .from('addresses')
-      .update({ is_default: false })
-      .eq('user_id', userId)
-      .neq('id', id);
-  }
-
-  const { data, error } = await supabase
-    .from('addresses')
-    .update(input)
-    .eq('id', id)
-    .eq('user_id', userId)
-    .select()
-    .single();
-
+  const { data, error } = await supabase.rpc('save_my_address', { p_id: id, p_input: input });
   return { data: data as DbAddress | null, error };
 }
 
@@ -96,16 +76,9 @@ export async function deleteAddress(userId: string, id: string) {
 export async function setDefaultAddress(userId: string, id: string) {
   const supabase = createClient();
 
-  await supabase.from('addresses').update({ is_default: false }).eq('user_id', userId).neq('id', id);
-
-  const { data, error } = await supabase
-    .from('addresses')
-    .update({ is_default: true })
-    .eq('id', id)
-    .eq('user_id', userId)
-    .select()
-    .single();
-
+  const { data: { user } } = await supabase.auth.getUser();
+  if (user?.id !== userId) return { data: null as DbAddress | null, error: { message: 'Not authorized.' } };
+  const { data, error } = await supabase.rpc('set_my_default_address', { p_id: id });
   return { data: data as DbAddress | null, error };
 }
 

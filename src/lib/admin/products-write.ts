@@ -195,7 +195,7 @@ export async function softDeleteProduct(id: string): Promise<{ error: string | n
   const supabase = createBrowserClient();
   const { error } = await supabase
     .from('products')
-    .update({ deleted_at: new Date().toISOString() })
+    .update({ deleted_at: new Date().toISOString(), is_active: false })
     .eq('id', id);
 
   return { error: error?.message ?? null };
@@ -224,26 +224,10 @@ export async function createVariant(
     return { data: null, error: 'That SKU is already in use.' };
   }
 
-  const { data: variant, error: variantError } = await supabase
-    .from('product_variants')
-    .insert({ ...input, product_id: productId })
-    .select()
-    .single();
-
-  if (variantError || !variant) {
-    return { data: null, error: variantError?.message ?? 'Failed to create variant.' };
-  }
-
-  const { error: inventoryError } = await supabase.from('inventory').insert({
-    variant_id: (variant as DbProductVariant).id,
-    quantity: initialQuantity,
-    reserved: 0,
-    low_stock_at: lowStockAt,
+  const { data: variant, error: variantError } = await supabase.rpc('admin_create_variant', {
+    p_product_id: productId, p_input: input, p_quantity: initialQuantity, p_low_stock: lowStockAt,
   });
-
-  if (inventoryError) {
-    return { data: null, error: inventoryError.message };
-  }
+  if (variantError || !variant) return { data: null, error: variantError?.message ?? 'Failed to create variant.' };
 
   return { data: variant as DbProductVariant, error: null };
 }

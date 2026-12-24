@@ -1,3 +1,4 @@
+import { readBoundedJson } from '@/lib/request-body';
 /* ============================================
    EIFA COUTURE — Register Route Handler
    ============================================
@@ -32,7 +33,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const body = await request.json().catch(() => null);
+  const body = await readBoundedJson(request);
   const parsed = registerSchema.safeParse(body);
 
   if (!parsed.success) {
@@ -42,7 +43,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { origin } = new URL(request.url);
+  const origin = process.env.NODE_ENV === 'production'
+    ? new URL(process.env.NEXT_PUBLIC_SITE_URL || 'https://eifacouture.com').origin
+    : new URL(request.url).origin;
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signUp({
     email: parsed.data.email,
@@ -54,7 +57,7 @@ export async function POST(request: NextRequest) {
   });
 
   if (error) {
-    return NextResponse.json({ error: { message: error.message } }, { status: 400 });
+    return NextResponse.json({ error: { message: 'Could not register. Check your information and try again.' } }, { status: 400 });
   }
 
   return NextResponse.json({
@@ -64,5 +67,5 @@ export async function POST(request: NextRequest) {
           refresh_token: data.session.refresh_token,
         }
       : null,
-  });
+  }, { headers: { 'Cache-Control': 'no-store' } });
 }

@@ -375,7 +375,7 @@ export default function OrderTracker() {
                   {selected.tracking_number && <span className="text-ink-soft"> · AWB {selected.tracking_number}</span>}
                 </p>
               </div>
-              {selected.tracking_url && (
+              {selected.tracking_url && /^https:\/\/[^\s]+$/i.test(selected.tracking_url) && (
                 <a
                   href={selected.tracking_url}
                   target="_blank"

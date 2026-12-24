@@ -1,3 +1,4 @@
+import { readBoundedText } from '@/lib/request-body';
 /* ============================================
    EIFA COUTURE — Razorpay Webhook Handler
    ============================================
@@ -55,6 +56,9 @@ interface RazorpayWebhookPayload {
       entity?: {
         id: string;
         order_id: string;
+        status: string;
+        amount: number;
+        currency: string;
         notes?: { internal_order_id?: string };
         // Already present on every payment.captured delivery — no
         // extra Razorpay API call needed to read these. `method` is
@@ -69,6 +73,8 @@ interface RazorpayWebhookPayload {
       entity?: {
         id: string;
         payment_id: string;
+        amount: number;
+        notes?: { refund_id?: string };
         status: string;
       };
     };
@@ -79,7 +85,8 @@ export async function POST(request: NextRequest) {
   // MUST read as raw text for signature verification — parsing to
   // JSON and re-stringifying would change whitespace/key order and
   // break the HMAC comparison against Razorpay's signature.
-  const rawBody = await request.text();
+  const rawBody = await readBoundedText(request, 256 * 1024);
+  if (rawBody === null) return NextResponse.json({ error: { message: 'Invalid body.' } }, { status: 400 });
   const signatureHeader = request.headers.get('x-razorpay-signature');
 
   if (!signatureHeader) {
@@ -127,15 +134,16 @@ export async function POST(request: NextRequest) {
   // join key between "their" order and "ours".
   const { data: order, error: fetchError } = await serviceClient
     .from('orders')
-    .select('id, payment_status')
+    .select('id, payment_status, total, payment_provider')
     .eq('payment_provider_ref', razorpayOrderId)
-    .maybeSingle<{ id: string; payment_status: string }>();
+    .maybeSingle<{ id: string; payment_status: string; total: number; payment_provider: string }>();
 
-  if (fetchError || !order) {
-    // Nothing we can match this to. Acknowledge anyway — retrying
-    // won't make a matching order appear, and returning non-2xx here
-    // just causes Razorpay to hammer us with retries indefinitely.
-    return NextResponse.json({ received: true });
+  if (fetchError) return NextResponse.json({ error: { message: 'Order lookup failed.' } }, { status: 503 });
+  if (!order) return NextResponse.json({ error: { message: 'Order mapping not available.' } }, { status: 503 });
+
+  if (order.payment_provider !== 'razorpay' || paymentEntity.currency !== 'INR' ||
+      Number(paymentEntity.amount) !== Math.round(Number(order.total) * 100)) {
+    return NextResponse.json({ error: { message: 'Payment does not match the order.' } }, { status: 400 });
   }
 
   if (event.event === 'payment.authorized') {
@@ -161,6 +169,7 @@ export async function POST(request: NextRequest) {
   }
 
   if (event.event === 'payment.captured') {
+    if (paymentEntity.status !== 'captured') return NextResponse.json({ error: { message: 'Invalid capture.' } }, { status: 400 });
     const { data: settled, error: rpcError } = await serviceClient.rpc('mark_order_paid', {
       p_order_id: order.id,
       p_razorpay_payment_id: razorpayPaymentId,
@@ -244,43 +253,32 @@ async function handleRefundEvent(event: RazorpayWebhookPayload): Promise<NextRes
 
   const serviceClient = createServiceClient();
 
-  // Prefer matching by razorpay_refund_id — set the moment our own
-  // finalize_refund call succeeds, so this is the common case and
-  // means the row is already in a terminal state (idempotent no-op).
-  let refundRow = (
-    await serviceClient
-      .from('refunds')
-      .select('id, status')
-      .eq('razorpay_refund_id', refundEntity.id)
-      .maybeSingle<{ id: string; status: string }>()
-  ).data;
-
-  if (!refundRow) {
-    // Not found by refund id — this is the crash-recovery case this
-    // handler exists for: our record of the Razorpay refund id was
-    // never written. Fall back to the one 'processing' row for this
-    // payment (initiate_refund's order-row lock guarantees there is
-    // at most one 'processing' refund per order at a time).
-    refundRow = (
-      await serviceClient
-        .from('refunds')
-        .select('id, status')
-        .eq('razorpay_payment_id', refundEntity.payment_id)
-        .eq('status', 'processing')
-        .maybeSingle<{ id: string; status: string }>()
-    ).data;
+  type RefundMatch = { id: string; status: string; razorpay_payment_id: string; amount: number; razorpay_refund_id: string | null };
+  const byRef = await serviceClient.from('refunds')
+    .select('id,status,razorpay_payment_id,amount,razorpay_refund_id')
+    .eq('razorpay_refund_id', refundEntity.id).maybeSingle<RefundMatch>();
+  if (byRef.error) return NextResponse.json({ error: { message: 'Refund lookup failed.' } }, { status: 503 });
+  let refundRow = byRef.data;
+  const internalId = refundEntity.notes?.refund_id;
+  if (!refundRow && typeof internalId === 'string' && /^[0-9a-f-]{36}$/i.test(internalId)) {
+    const byId = await serviceClient.from('refunds')
+      .select('id,status,razorpay_payment_id,amount,razorpay_refund_id')
+      .eq('id', internalId).maybeSingle<RefundMatch>();
+    if (byId.error) return NextResponse.json({ error: { message: 'Refund lookup failed.' } }, { status: 503 });
+    refundRow = byId.data;
   }
-
-  if (!refundRow) {
-    // Nothing to reconcile against — acknowledge so Razorpay doesn't
-    // retry indefinitely for a refund we have no record of.
-    return NextResponse.json({ received: true });
+  if (!refundRow) return NextResponse.json({ error: { message: 'Refund mapping unavailable.' } }, { status: 503 });
+  if (refundRow.razorpay_payment_id !== refundEntity.payment_id ||
+      Math.round(Number(refundRow.amount) * 100) !== Number(refundEntity.amount) ||
+      (refundRow.razorpay_refund_id && refundRow.razorpay_refund_id !== refundEntity.id) ||
+      refundEntity.status !== (event.event === 'refund.processed' ? 'processed' : 'failed')) {
+    return NextResponse.json({ error: { message: 'Refund does not match.' } }, { status: 400 });
   }
 
   const { error: rpcError } = await serviceClient.rpc('finalize_refund', {
     p_refund_id: refundRow.id,
     p_status: event.event === 'refund.processed' ? 'processed' : 'failed',
-    p_razorpay_refund_id: event.event === 'refund.processed' ? refundEntity.id : null,
+    p_razorpay_refund_id: refundEntity.id,
     p_error_message: event.event === 'refund.failed' ? 'Reported failed by Razorpay webhook.' : null,
   });
 

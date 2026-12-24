@@ -3,9 +3,8 @@
 /* ============================================
    EIFA COUTURE — Wishlist Store (Zustand)
    Guest wishlists persist to localStorage; signed-in wishlists
-   persist to Supabase (`wishlist_items`), with localStorage kept
-   only as an optimistic-UI cache so the wishlist page/badge never
-   flashes empty on reload. Mirrors the cart-store pattern exactly.
+   persist to Supabase (`wishlist_items`). Only guest data is persisted on
+   the device, matching the cart-store pattern.
    ============================================ */
 
 import { create } from "zustand";
@@ -20,7 +19,7 @@ import {
 } from "@/lib/wishlist";
 
 const WISHLIST_STORAGE_KEY = "eifa-couture-wishlist";
-const WISHLIST_STORAGE_VERSION = 2;
+const WISHLIST_STORAGE_VERSION = 3;
 
 interface WishlistState {
   items: string[];
@@ -50,18 +49,9 @@ interface WishlistState {
   hydrateFromServer: (userId: string) => Promise<void>;
 }
 
-function cleanWishlistItems(items: unknown): string[] {
-  if (!Array.isArray(items)) return [];
 
-  return Array.from(
-    new Set(
-      items.filter(
-        (item): item is string =>
-          typeof item === "string" && item.trim().length > 0
-      )
-    )
-  );
-}
+
+let syncGeneration = 0;
 
 export const useWishlistStore = create<WishlistState>()(
   persist(
@@ -140,53 +130,44 @@ export const useWishlistStore = create<WishlistState>()(
       },
 
       mergeGuestWishlistToServer: async (userId: string) => {
-        set({ isSyncing: true });
+        const generation = ++syncGeneration;
 
         const guestProductIds = get().items;
 
+        set({ items: [], userId, isSyncing: true });
+        try {
         await mergeGuestWishlistIntoServer(userId, guestProductIds);
         const serverItems = await fetchServerWishlist(userId);
 
-        set({ items: serverItems, userId, isSyncing: false });
+        if (generation === syncGeneration) set({ items: serverItems, userId, isSyncing: false });
+        } catch {
+          if (generation === syncGeneration) set({ isSyncing: false });
+        }
       },
 
       resetToGuest: () => {
+        syncGeneration++;
         set({ items: [], userId: null, isSyncing: false });
       },
 
       hydrateFromServer: async (userId) => {
-        set({ isSyncing: true });
+        const generation = ++syncGeneration;
+        set({ items: [], userId, isSyncing: true });
         const serverItems = await fetchServerWishlist(userId);
-        set({ items: serverItems, userId, isSyncing: false });
+        if (generation === syncGeneration) set({ items: serverItems, userId, isSyncing: false });
       },
     }),
     {
       name: WISHLIST_STORAGE_KEY,
       version: WISHLIST_STORAGE_VERSION,
 
-      migrate: (persistedState) => {
-        if (
-          persistedState &&
-          typeof persistedState === "object" &&
-          "items" in persistedState
-        ) {
-          return {
-            items: cleanWishlistItems(
-              (persistedState as { items?: unknown }).items
-            ),
-          };
-        }
-
-        return {
-          items: [],
-        };
-      },
-
-      // `userId`/`isSyncing` are runtime sync state, not wishlist
-      // content — never persist them, or a stale userId could
-      // survive a sign-out and misattribute a later guest's writes.
+      // Older caches lacked an ownership marker. Discard them once so
+      // another user's saved cart/wishlist cannot be merged.
+      migrate: () => ({ items: [], userId: null, isSyncing: false }),
+      // Only actual guest content is persisted. Signed-in items are
+      // hydrated from the user's server data.
       partialize: (state) => ({
-        items: state.items,
+        items: state.userId === null && !state.isSyncing ? state.items : [],
       }),
     }
   )

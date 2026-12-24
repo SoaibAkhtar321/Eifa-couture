@@ -1,3 +1,5 @@
+import 'server-only';
+
 /* ============================================
    EIFA COUTURE — Razorpay Server Helpers
    ============================================

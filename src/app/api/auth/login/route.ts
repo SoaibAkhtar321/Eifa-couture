@@ -1,3 +1,4 @@
+import { readBoundedJson } from '@/lib/request-body';
 /* ============================================
    EIFA COUTURE — Login Route Handler
    ============================================
@@ -31,7 +32,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const body = await request.json().catch(() => null);
+  const body = await readBoundedJson(request);
   const parsed = loginSchema.safeParse(body);
 
   if (!parsed.success) {
@@ -48,7 +49,7 @@ export async function POST(request: NextRequest) {
   });
 
   if (error) {
-    return NextResponse.json({ error: { message: error.message } }, { status: 401 });
+    return NextResponse.json({ error: { message: 'Invalid credentials or sign-in unavailable.' } }, { status: 401 });
   }
 
   return NextResponse.json({
@@ -58,5 +59,5 @@ export async function POST(request: NextRequest) {
           refresh_token: data.session.refresh_token,
         }
       : null,
-  });
+  }, { headers: { 'Cache-Control': 'no-store' } });
 }

@@ -38,7 +38,7 @@ export default function WishlistSyncProvider({
     if (prevUserId === undefined) {
       previousUserId.current = currentUserId;
       if (currentUserId) {
-        void hydrateFromServer(currentUserId);
+        void mergeGuestWishlistToServer(currentUserId);
       }
       return;
     }

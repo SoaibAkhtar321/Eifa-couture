@@ -1,3 +1,4 @@
+import { readBoundedJson } from '@/lib/request-body';
 /* ============================================
    EIFA COUTURE — Admin Refund Route
    ============================================
@@ -39,10 +40,10 @@
    ============================================ */
 
 import { NextResponse, type NextRequest } from 'next/server';
-import { randomUUID } from 'crypto';
 import { z } from 'zod';
 
 import { rateLimit, rateLimitResponseHeaders, RATE_LIMITS } from '@/lib/rate-limit';
+import { recordRefundResult } from '@/lib/refund-result';
 import { createRazorpayRefund } from '@/lib/razorpay';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
@@ -52,7 +53,8 @@ import type { UserRole } from '@/types/database';
 const bodySchema = z.object({
   // Rupees, matching orders.total's unit. Omit for a full refund of
   // whatever remains refundable.
-  amount: z.coerce.number().positive().optional(),
+  amount: z.number().positive().max(99999999).refine(v => Math.abs(v * 100 - Math.round(v * 100)) < 0.00001),
+  requestId: z.string().uuid(),
   reason: z.string().trim().max(500).optional(),
 });
 
@@ -103,6 +105,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     .from('profiles')
     .select('role, display_name')
     .eq('id', user.id)
+    .eq('is_active', true)
+    .is('deleted_at', null)
     .single();
 
   const role = (profile as { role: UserRole } | null)?.role;
@@ -119,7 +123,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     );
   }
 
-  const json = await request.json().catch(() => ({}));
+  const json = await readBoundedJson(request);
   const parsed = bodySchema.safeParse(json);
 
   if (!parsed.success) {
@@ -156,9 +160,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   // for any prior partial refunds), so passing the order's face
   // total here for "full refund" is safe — the RPC will clamp/reject
   // rather than trust this figure blindly.
-  const amount = parsed.data.amount ?? Number(order.total);
+  const amount = parsed.data.amount;
 
-  const idempotencyKey = randomUUID();
+  const idempotencyKey = parsed.data.requestId;
 
   const { data: initiated, error: initiateError } = await serviceClient.rpc('initiate_refund', {
     p_order_id: orderId,
@@ -172,6 +176,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     const mapped = mapRpcError(initiateError);
     return NextResponse.json({ error: { message: mapped.message } }, { status: mapped.status });
   }
+
+  if (initiated.duplicate) return NextResponse.json({ refundId: initiated.refund_id, status: initiated.status });
 
   const refundId = (initiated as { refund_id: string }).refund_id;
   const razorpayPaymentId = (initiated as { razorpay_payment_id: string }).razorpay_payment_id;
@@ -188,40 +194,22 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         refund_id: refundId,
       },
     });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Razorpay refund request failed.';
-
-    await serviceClient.rpc('finalize_refund', {
-      p_refund_id: refundId,
-      p_status: 'failed',
-      p_razorpay_refund_id: null,
-      p_error_message: message,
-    });
-
-    return NextResponse.json({ error: { message } }, { status: 502 });
+  } catch {
+    // A network failure does not prove no money moved. Keep the
+    // processing row reserved for webhook/manual reconciliation.
+    return NextResponse.json({ error: { message: 'Refund outcome is unknown. Check the refund record before retrying.' } }, { status: 503 });
   }
 
-  const { data: finalized, error: finalizeError } = await serviceClient.rpc('finalize_refund', {
-    p_refund_id: refundId,
-    p_status: 'processed',
-    p_razorpay_refund_id: razorpayResult.razorpayRefundId,
-    p_error_message: null,
-  });
-
-  if (finalizeError || !finalized) {
-    // The refund succeeded on Razorpay's side but we couldn't record
-    // it — see the header comment on the manual-reconciliation gap.
-    return NextResponse.json(
-      {
-        error: {
-          message:
-            'Refund was processed by Razorpay but could not be recorded. Please contact support with reference: ' +
-            razorpayResult.razorpayRefundId,
-        },
-      },
-      { status: 500 }
-    );
+  let recorded;
+  try {
+    recorded = await recordRefundResult(serviceClient, refundId, Math.round(amount * 100), razorpayResult);
+  } catch {
+    return NextResponse.json({ error: { message: 'Refund requires reconciliation. Do not retry as a new refund.' } }, { status: 503 });
   }
+  if (recorded.status !== 'processed') {
+    return NextResponse.json({ refundId, status: recorded.status });
+  }
+  const finalized = recorded.data;
 
   const result = finalized as {
     order_id: string;

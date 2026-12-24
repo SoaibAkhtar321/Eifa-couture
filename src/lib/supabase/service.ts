@@ -1,3 +1,5 @@
+import 'server-only';
+
 /* ============================================
    EIFA COUTURE — Supabase Service-Role Client
    ============================================

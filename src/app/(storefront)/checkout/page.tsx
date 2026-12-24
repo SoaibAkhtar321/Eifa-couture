@@ -168,9 +168,9 @@ export default function CheckoutPage() {
   const itemCount = displayItems.reduce((sum, item) => sum + item.quantity, 0);
 
   // There is no delivery or shipping charge on any order.
-  const shippingCharge = 0;
+  const shippingCharge = placedOrder?.shipping_fee ?? 0;
 
-  const total = displaySubtotal + shippingCharge;
+  const total = placedOrder?.total ?? displaySubtotal + shippingCharge;
 
   const isPlacingOrder =
     paymentPhase === 'creating_order' ||
@@ -321,12 +321,6 @@ export default function CheckoutPage() {
           // order confirmation page rather than trapping them here;
           // that page (Phase 5) surfaces pending/failed state and its
           // own retry action.
-          if (isBuyNowMode) {
-            sessionStorage.removeItem('eifa-buy-now');
-          } else {
-            clearCart();
-          }
-
           router.push(`/order-confirmation/${order.id}`);
           return;
         }
@@ -439,6 +433,12 @@ export default function CheckoutPage() {
     // second one on subsequent retries within this session.
     setPlacedOrder(data);
 
+    if (Math.round(data.total * 100) !== Math.round(total * 100)) {
+      setPaymentPhase('payment_dismissed');
+      setOrderError('Your order total changed. Review the updated amount before continuing.');
+      submissionInFlight.current = false;
+      return;
+    }
     await startPayment(data, email.trim(), shippingSnapshot.phone, shippingSnapshot.full_name);
     submissionInFlight.current = false;
   };
@@ -774,12 +774,12 @@ export default function CheckoutPage() {
                   <div className="mt-5 space-y-3 border-t border-beige pt-5">
                     <div className="flex items-center justify-between text-sm text-ink-muted">
                       <span>Subtotal</span>
-                      <span>{formatPrice(displaySubtotal)}</span>
+                      <span>{formatPrice(placedOrder?.subtotal ?? displaySubtotal)}</span>
                     </div>
 
                     <div className="flex items-center justify-between text-sm text-ink-muted">
                       <span>Delivery</span>
-                      <span>Free</span>
+                      <span>{shippingCharge > 0 ? formatPrice(shippingCharge) : 'Free'}</span>
                     </div>
 
                     <div className="flex items-center justify-between border-t border-beige pt-4">

@@ -1,3 +1,4 @@
+import { getPublicSupabaseHostname } from './supabase/public-host.ts';
 /** Public homepage media only; never contains account or payment data. */
 export const HERO_MEDIA_MODES = ['slideshow', 'image', 'video'] as const;
 export type HeroMediaMode = (typeof HERO_MEDIA_MODES)[number];
@@ -7,7 +8,7 @@ export const MAX_HERO_VIDEO_BYTES = 20 * 1024 * 1024;
 export const HERO_VIDEO_TYPES = ['video/mp4', 'video/webm'] as const;
 
 // Keep media sources within the storefront's existing image and media CSP.
-const SUPABASE_HOST = 'uipdsrgzqvwezkghxdih.supabase.co';
+const SUPABASE_HOST = getPublicSupabaseHostname();
 const IMAGE_HOSTS = ['images.unsplash.com', 'images.pexels.com', 'cdn.shopify.com', SUPABASE_HOST];
 
 export function isHeroImageUrl(value: string | null | undefined): value is string {

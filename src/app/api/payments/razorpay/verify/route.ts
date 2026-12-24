@@ -1,3 +1,4 @@
+import { readBoundedJson } from '@/lib/request-body';
 /* ============================================
    EIFA COUTURE — Razorpay Verify Route
    ============================================
@@ -21,16 +22,16 @@ import { z } from 'zod';
 
 import { getClientIp, rateLimit, rateLimitResponseHeaders, RATE_LIMITS } from '@/lib/rate-limit';
 import { refundPaymentOnCancelledOrder } from '@/lib/refund-cancelled-payment';
-import { verifyCheckoutSignature } from '@/lib/razorpay';
+import { verifyCheckoutSignature, getRazorpayInstance } from '@/lib/razorpay';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import type { DbOrder } from '@/types/database';
 
 const bodySchema = z.object({
   orderId: z.string().uuid(),
-  razorpay_order_id: z.string().min(1),
-  razorpay_payment_id: z.string().min(1),
-  razorpay_signature: z.string().min(1),
+  razorpay_order_id: z.string().min(1).max(128),
+  razorpay_payment_id: z.string().min(1).max(128),
+  razorpay_signature: z.string().min(1).max(128),
 });
 
 export async function POST(request: NextRequest) {
@@ -44,7 +45,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const json = await request.json().catch(() => null);
+  const json = await readBoundedJson(request);
   const parsed = bodySchema.safeParse(json);
 
   if (!parsed.success) {
@@ -67,10 +68,10 @@ export async function POST(request: NextRequest) {
 
   const { data: order, error: fetchError } = await supabase
     .from('orders')
-    .select('id, order_number, payment_provider_ref, payment_status')
+    .select('id, order_number, payment_provider_ref, payment_status, total, payment_provider')
     .eq('id', orderId)
     .eq('user_id', user.id)
-    .maybeSingle<Pick<DbOrder, 'id' | 'order_number' | 'payment_provider_ref' | 'payment_status'>>();
+    .maybeSingle<Pick<DbOrder, 'id' | 'order_number' | 'payment_provider_ref' | 'payment_status' | 'total' | 'payment_provider'>>();
 
   if (fetchError || !order) {
     return NextResponse.json({ error: { message: 'Order not found.' } }, { status: 404 });
@@ -107,6 +108,18 @@ export async function POST(request: NextRequest) {
       { error: { message: 'Payment signature verification failed.' } },
       { status: 400 }
     );
+  }
+
+  // A valid callback signature proves association, not capture.
+  try {
+    const payment = await getRazorpayInstance().payments.fetch(razorpay_payment_id);
+    if (order.payment_provider !== 'razorpay' || payment.id !== razorpay_payment_id ||
+        payment.order_id !== razorpay_order_id || payment.status !== 'captured' ||
+        payment.currency !== 'INR' || Number(payment.amount) !== Math.round(Number(order.total) * 100)) {
+      return NextResponse.json({ error: { message: 'Payment has not been confirmed.' } }, { status: 409 });
+    }
+  } catch {
+    return NextResponse.json({ error: { message: 'Payment verification is temporarily unavailable.' } }, { status: 503 });
   }
 
   // Signature is proven genuine — now settle via the service-role

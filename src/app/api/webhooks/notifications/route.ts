@@ -1,3 +1,4 @@
+import { readBoundedJson } from '@/lib/request-body';
 /* ============================================
    EIFA COUTURE — Notification -> Email Webhook
    ============================================
@@ -57,12 +58,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
-  }
+  const body = await readBoundedJson(request, 64 * 1024);
+  if (!body) return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
 
   const payload = (body ?? {}) as {
     type?: string;
@@ -87,11 +84,11 @@ export async function POST(request: NextRequest) {
   try {
     const result = await dispatchNotificationEmail(id);
     if (result.outcome === 'failed') {
-      console.error('[notifications-webhook] email failed:', result.template, result.error);
+      console.error('[notifications-webhook] email failed.');
     }
     return NextResponse.json({ ok: result.outcome !== 'failed', ...result });
-  } catch (error) {
-    console.error('[notifications-webhook] unexpected error:', error);
+  } catch {
+    console.error('[notifications-webhook] unexpected error');
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
 }

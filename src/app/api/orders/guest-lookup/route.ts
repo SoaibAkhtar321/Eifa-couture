@@ -1,3 +1,4 @@
+import { readBoundedJson } from '@/lib/request-body';
 /* ============================================
    EIFA COUTURE — Guest order lookup
    ============================================
@@ -26,7 +27,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
-  const json = await request.json().catch(() => null);
+  const json = await readBoundedJson(request);
   const parsed = guestCredentialsSchema.safeParse(json);
   if (!parsed.success) return guestNotFound();
 

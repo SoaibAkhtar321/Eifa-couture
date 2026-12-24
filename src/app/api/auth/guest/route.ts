@@ -1,3 +1,4 @@
+import { readBoundedJson } from '@/lib/request-body';
 /* ============================================
    EIFA COUTURE — Guest Session Route Handler
    ============================================
@@ -32,7 +33,7 @@ export async function POST(request: NextRequest) {
   // Optional Cloudflare Turnstile token. When CAPTCHA protection is switched on in
   // Supabase (Authentication -> Attack Protection), Supabase itself verifies it
   // and rejects anonymous sign-ins without a valid one. We only forward it.
-  const body = (await request.json().catch(() => null)) as { captchaToken?: unknown } | null;
+  const body = (await readBoundedJson(request)) as { captchaToken?: unknown } | null;
   const captchaToken =
     typeof body?.captchaToken === 'string' && body.captchaToken.length <= 2048 ? body.captchaToken : undefined;
 

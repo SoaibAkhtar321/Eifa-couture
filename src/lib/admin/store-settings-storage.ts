@@ -21,7 +21,7 @@ import { createClient } from '@/lib/supabase/client';
 const BUCKET = 'store-assets';
 const MAX_FILE_SIZE = 2 * 1024 * 1024; // 2MB — logos/favicons are small
 const MAX_PANEL_FILE_SIZE = 5 * 1024 * 1024; // homepage panel photos are larger
-const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml', 'image/x-icon', 'image/vnd.microsoft.icon'];
+const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/x-icon', 'image/vnd.microsoft.icon'];
 
 export type StoreAssetKind =
   | 'logo'
@@ -32,11 +32,11 @@ export type StoreAssetKind =
 
 function validateFile(file: File, kind: StoreAssetKind): string | null {
   if (!ALLOWED_TYPES.includes(file.type)) {
-    return `${file.name}: only JPEG, PNG, WebP, SVG, or ICO images are allowed.`;
+    return `${file.name}: only JPEG, PNG, WebP, or ICO images are allowed.`;
   }
   const isPanel = kind.startsWith('panel-');
   const limit = isPanel ? MAX_PANEL_FILE_SIZE : MAX_FILE_SIZE;
-  if (file.size > limit) {
+  if (file.size <= 0 || file.size > limit) {
     return `${file.name}: file is larger than ${isPanel ? 5 : 2}MB.`;
   }
   return null;

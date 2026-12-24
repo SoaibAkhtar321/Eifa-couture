@@ -3,18 +3,14 @@
    ============================================
    Fixed-window rate limiter for public write endpoints.
 
-   Two backends, same call sites:
-   - Upstash Redis (shared across all serverless instances) when
-     UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are set.
-     This is the real protection on Vercel.
-   - In-memory per instance otherwise (local dev, or if Upstash is
-     not configured / temporarily unreachable). On Vercel each
-     instance has its own counters, so this fallback is weak.
-
-   If Upstash errors or times out we fall back to memory instead of
-   blocking customers: a Redis outage must never take checkout down.
+   Shared Upstash, then Supabase database counter; production fails closed
+   when both are unavailable. In-memory counters are local development only.
    ============================================ */
 
+import 'server-only';
+import { createHash } from 'node:crypto';
+import { isIP } from 'node:net';
+import { createServiceClient } from '@/lib/supabase/service';
 import type { NextRequest } from 'next/server';
 
 interface RateLimitConfig {
@@ -112,7 +108,7 @@ async function upstashRateLimit(key: string, config: RateLimitConfig): Promise<R
     return { success: true, remaining: Math.max(0, config.limit - count) };
   } catch {
     // Never log the key: it can contain an IP address or an order number.
-    console.error('[rate-limit] Upstash unavailable, using in-memory fallback');
+    console.error('[rate-limit] Upstash unavailable');
     return null;
   }
 }
@@ -122,8 +118,19 @@ async function upstashRateLimit(key: string, config: RateLimitConfig): Promise<R
  * window. Call (and await) once per incoming request, before doing real work.
  */
 export async function rateLimit(key: string, config: RateLimitConfig): Promise<RateLimitResult> {
-  const shared = await upstashRateLimit(key, config);
-  return shared ?? memoryRateLimit(key, config);
+  const hashed = createHash('sha256').update(key).digest('hex');
+  const shared = await upstashRateLimit(hashed, config);
+  if (shared) return shared;
+  if (process.env.NODE_ENV !== 'production') return memoryRateLimit(hashed, config);
+  try {
+    const { data, error } = await createServiceClient().rpc('consume_api_rate_limit', {
+      p_bucket: hashed, p_limit: config.limit, p_window_ms: config.windowMs,
+    });
+    if (!error && typeof data?.success === 'boolean') return data as RateLimitResult;
+  } catch {
+    // Never expose configuration or request identity.
+  }
+  return { success: false, remaining: 0, retryAfterSeconds: 60 };
 }
 
 /**
@@ -133,13 +140,14 @@ export async function rateLimit(key: string, config: RateLimitConfig): Promise<R
  * than bypassing the limiter entirely.
  */
 export function getClientIp(request: NextRequest): string {
-  const forwardedFor = request.headers.get('x-forwarded-for');
-  if (forwardedFor) {
-    return forwardedFor.split(',')[0]!.trim();
-  }
-
-  const realIp = request.headers.get('x-real-ip');
-  if (realIp) return realIp.trim();
+  // Cloudflare overwrites CF-Connecting-IP at its public edge. For a
+  // direct/untrusted origin use one shared bucket instead of a spoofable
+  // X-Forwarded-For value. Deploy behind a trusted edge only.
+  const ip = request.headers.get('cf-connecting-ip')?.trim();
+  if (ip && isIP(ip)) return ip;
+  const vercelIp = process.env.VERCEL === '1'
+    ? request.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() : null;
+  if (vercelIp && isIP(vercelIp)) return vercelIp;
 
   return 'unknown';
 }

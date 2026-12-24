@@ -138,6 +138,11 @@ export default function OrderConfirmationPage() {
   const params = useParams<{ orderId: string }>();
   const orderId = params.orderId;
 
+  const { sessionUser: user } = useAuth();
+  return <ScopedOrderConfirmation key={`${user?.id ?? 'anonymous'}:${orderId}`} orderId={orderId} />;
+}
+
+function ScopedOrderConfirmation({ orderId }: { orderId: string }) {
   const { sessionUser: user, isGuest, isLoading: isAuthLoading } = useAuth();
   const ordersHref = isGuest ? '/track-order' : '/account/orders';
 
@@ -187,6 +192,18 @@ export default function OrderConfirmationPage() {
       cancelled = true;
     };
   }, [user, isAuthLoading, orderId]);
+
+  useEffect(() => {
+    if (!user || !orderId || order?.paymentStatus !== 'pending') return;
+    let cancelled = false;
+    let attempts = 0;
+    const timer = setInterval(async () => {
+      if (++attempts > 5) { clearInterval(timer); return; }
+      const { data } = await fetchOrderById(user.id, orderId);
+      if (!cancelled && data) setOrder(data);
+    }, 3000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [user, orderId, order?.paymentStatus]);
 
   /**
    * Polls fetchOrderById a few times before giving up. Used only when
@@ -278,7 +295,7 @@ export default function OrderConfirmationPage() {
 
   const shippingAddress = (order?.shippingAddress ?? {}) as ShippingAddressSnapshot;
   const paymentState: PaymentUiState | null = order ? derivePaymentState(order, retryPhase === 'verifying') : null;
-  const isRetryBusy = retryPhase === 'launching' || retryPhase === 'awaiting_payment';
+  const isRetryBusy = retryPhase === 'launching' || retryPhase === 'awaiting_payment' || retryPhase === 'verifying';
 
   const retryButton = (
     <button
@@ -328,7 +345,7 @@ export default function OrderConfirmationPage() {
             <div className="mx-auto max-w-2xl border border-beige bg-white p-8 text-center">
               <p className="text-sm text-ink-muted">Please sign in to view this order.</p>
               <Link
-                href={`/login?redirect=${encodeURIComponent(`/order-confirmation/${orderId}`)}`}
+                href={`/login?next=${encodeURIComponent(`/order-confirmation/${orderId}`)}`}
                 className="btn-luxury btn-luxury-primary mt-6 inline-flex"
               >
                 Sign In
@@ -488,11 +505,11 @@ export default function OrderConfirmationPage() {
                       {paymentState === 'pending' &&
                         "We placed your order but haven't received your payment yet. Complete payment now to confirm it — nothing will be charged twice."}
                       {paymentState === 'failed' &&
-                        "We couldn't confirm payment for this order. This can happen if the payment was declined or the connection dropped mid-way. No amount has been charged for this attempt — you can safely retry."}
+                        "We couldn't confirm payment for this order. This can happen if the payment was declined or the connection dropped mid-way. Check your payment account before retrying; a delayed confirmation is possible."}
                       {paymentState === 'cancelled' &&
                         (order.cancelledBy === 'customer' || order.cancelledBy === 'admin'
-                          ? 'This order was cancelled before payment was completed. Nothing was charged. You can place a new order any time.'
-                          : 'This order was cancelled before payment was completed and any reserved stock has been released. You can retry payment if the items are still available.')}
+                          ? 'This order was cancelled. If a payment is confirmed later, it will be reconciled. You can place a new order.'
+                          : 'This order was cancelled before payment was completed and any reserved stock has been released. Please place a new order if the items are still available.')}
                     </p>
 
                     <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
@@ -511,8 +528,7 @@ export default function OrderConfirmationPage() {
 
                     <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
                       {order.paymentProvider === 'razorpay' &&
-                        order.cancelledBy !== 'customer' &&
-                        order.cancelledBy !== 'admin' &&
+                        order.status !== 'cancelled' &&
                         retryButton}
 
                       <Link href={ordersHref} className="btn-luxury btn-luxury-secondary text-center">

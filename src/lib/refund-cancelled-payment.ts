@@ -12,6 +12,7 @@
 
 import { randomUUID } from 'crypto';
 
+import { recordRefundResult } from '@/lib/refund-result';
 import { createRazorpayRefund } from '@/lib/razorpay';
 import { createServiceClient } from '@/lib/supabase/service';
 
@@ -40,6 +41,10 @@ export async function refundPaymentOnCancelledOrder(params: {
       .single<{ total: number }>();
     if (!order) throw new Error('Order not found.');
 
+    const existing = await service.from('refunds').select('id')
+      .eq('order_id', params.orderId).in('status', ['processing', 'processed']).limit(1);
+    if (existing.error) throw new Error('Refund state unavailable.');
+    if (existing.data?.length) return 'initiated';
     const amount = Number(order.total);
 
     const { data: initiated, error: initiateError } = await service.rpc('initiate_refund', {
@@ -70,26 +75,17 @@ export async function refundPaymentOnCancelledOrder(params: {
           source: 'payment_after_cancel',
         },
       });
-      await service.rpc('finalize_refund', {
-        p_refund_id: refundId,
-        p_status: 'processed',
-        p_razorpay_refund_id: result.razorpayRefundId,
-        p_error_message: null,
-      });
+      const recorded = await recordRefundResult(service, refundId, Math.round(amount * 100), result);
+      if (recorded.status === 'failed') throw new Error('Provider declined refund.');
     } catch (err) {
-      await service.rpc('finalize_refund', {
-        p_refund_id: refundId,
-        p_status: 'failed',
-        p_razorpay_refund_id: null,
-        p_error_message: err instanceof Error ? err.message : 'Razorpay refund request failed.',
-      });
+      // Keep ambiguous attempts processing; the webhook can reconcile.
       throw err;
     }
 
     await note(`Refund of ₹${amount.toFixed(2)} initiated for a payment received after cancellation.`);
     return 'initiated';
-  } catch (err) {
-    console.error('[refund-cancelled-payment] failed for', params.orderNumber, err);
+  } catch {
+    console.error('[refund-cancelled-payment] Refund needs review.');
     await note(
       'Automatic refund failed for a payment received after cancellation — needs manual refund from the Refund panel.'
     );

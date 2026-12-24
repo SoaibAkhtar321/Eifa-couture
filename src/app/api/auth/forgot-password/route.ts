@@ -1,3 +1,4 @@
+import { readBoundedJson } from '@/lib/request-body';
 /* ============================================
    EIFA COUTURE — Forgot Password Route Handler
    ============================================
@@ -32,7 +33,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const body = await request.json().catch(() => null);
+  const body = await readBoundedJson(request);
   const parsed = forgotPasswordSchema.safeParse(body);
 
   if (!parsed.success) {
@@ -42,15 +43,15 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { origin } = new URL(request.url);
+  const origin = process.env.NODE_ENV === 'production'
+    ? new URL(process.env.NEXT_PUBLIC_SITE_URL || 'https://eifacouture.com').origin
+    : new URL(request.url).origin;
   const supabase = await createClient();
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, {
     redirectTo: `${origin}/reset-password`,
   });
 
-  if (error) {
-    return NextResponse.json({ error: { message: error.message } }, { status: 400 });
-  }
+  if (error) console.warn('[forgot-password] Provider did not accept reset request.');
 
   return NextResponse.json({ error: null });
 }

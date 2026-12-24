@@ -108,8 +108,7 @@ export function addressToShippingSnapshot(address: DbAddress): CreateOrderShippi
 
 /**
  * Places a real order: resolves variants, calls the atomic
- * `create_order` RPC (order + order_items + inventory decrement +
- * cart clear, all-or-nothing), and returns either the created order
+ * `create_order` RPC (order + order_items + inventory reservation, all-or-nothing), and returns either the created order
  * or a typed error the UI can render a specific message for.
  */
 export async function createOrder(

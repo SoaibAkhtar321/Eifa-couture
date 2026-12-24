@@ -90,6 +90,8 @@ export async function GET(request: NextRequest, context: { params: Promise<{ typ
     .from('profiles')
     .select('role')
     .eq('id', user.id)
+    .eq('is_active', true)
+    .is('deleted_at', null)
     .single();
 
   const role = (profile as { role: UserRole } | null)?.role;
