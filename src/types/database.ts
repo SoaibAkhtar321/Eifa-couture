@@ -305,6 +305,12 @@ export interface DbOrderStatusHistory {
 }
 
 export type RefundRowStatus = "processing" | "processed" | "failed";
+export type RefundReconciliationStatus =
+  | "none"
+  | "needs_reconciliation"
+  | "external_mismatch"
+  | "resolved";
+export type RefundSource = "app" | "external";
 
 export interface DbRefund {
   id: string;
@@ -317,8 +323,94 @@ export interface DbRefund {
   idempotency_key: string;
   initiated_by: string | null;
   error_message: string | null;
+  reconciliation_status?: RefundReconciliationStatus;
+  source?: RefundSource;
+  provider_status?: string | null;
+  last_reconciled_at?: string | null;
   created_at: string;
   processed_at: string | null;
+  updated_at?: string;
+}
+
+export type PaymentAttemptStatus = "created" | "authorized" | "captured" | "failed" | "refunded";
+
+export interface DbPaymentAttempt {
+  id: string;
+  order_id: string;
+  razorpay_order_id: string | null;
+  razorpay_payment_id: string;
+  status: PaymentAttemptStatus;
+  amount_paise: number;
+  currency: string;
+  payment_method: string | null;
+  error_code: string | null;
+  error_reason: string | null;
+  error_description: string | null;
+  source: "verify" | "webhook" | "system";
+  last_event_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type DisputeStatus =
+  | "open"
+  | "under_review"
+  | "action_required"
+  | "won"
+  | "lost"
+  | "closed";
+
+export interface DbPaymentDispute {
+  id: string;
+  order_id: string | null;
+  razorpay_dispute_id: string;
+  razorpay_payment_id: string;
+  status: DisputeStatus;
+  phase: string | null;
+  reason_code: string | null;
+  amount_paise: number;
+  currency: string;
+  respond_by: string | null;
+  amount_mismatch: boolean;
+  discrepancy_note: string | null;
+  last_provider_event: string | null;
+  opened_at: string;
+  resolved_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DbPaymentDisputeEvent {
+  id: string;
+  dispute_id: string;
+  event_type: string;
+  provider_event_id: string | null;
+  previous_status: string | null;
+  new_status: string;
+  amount_paise: number | null;
+  currency: string | null;
+  respond_by: string | null;
+  summary: string | null;
+  created_at: string;
+}
+
+export interface DbPaymentWebhookEvent {
+  id: string;
+  provider: string;
+  event_id: string;
+  event_type: string;
+  status: "processing" | "processed" | "ignored" | "failed";
+  payload_hash: string;
+  related_order_id: string | null;
+  related_payment_id: string | null;
+  related_refund_id: string | null;
+  related_dispute_id: string | null;
+  attempt_count: number;
+  last_error: string | null;
+  received_at: string;
+  processing_started_at: string;
+  processed_at: string | null;
+  updated_at: string;
 }
 
 export interface DbShipment {

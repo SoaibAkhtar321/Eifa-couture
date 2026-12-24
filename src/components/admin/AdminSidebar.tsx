@@ -32,6 +32,7 @@ const MORE_ITEMS: NavItem[] = [
   { label: 'Coupons', href: '/admin/coupons' },
   { label: 'Analytics', href: '/admin/analytics' },
   { label: 'Finance', href: '/admin/finance' },
+  { label: 'Payments & Disputes', href: '/admin/payments' },
   { label: 'Audit Log', href: '/admin/audit-log' },
   { label: 'Notifications', href: '/admin/notifications' },
 ];

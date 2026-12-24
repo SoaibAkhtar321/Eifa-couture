@@ -290,7 +290,10 @@ export default function CheckoutPage() {
     const { data: razorpayOrder, error: razorpayError } = await createRazorpayOrderForInternalOrder(order.id);
 
     if (razorpayError || !razorpayOrder) {
-      setOrderError(razorpayError?.message ?? 'Could not initiate payment. Please try again.');
+      setOrderError(
+        razorpayError?.message ??
+          'Could not prepare payment right now. Check your order status before retrying.'
+      );
       setPaymentPhase('payment_dismissed');
       return;
     }
@@ -706,8 +709,21 @@ export default function CheckoutPage() {
                   </div>
 
                   {orderError && (
-                    <div className="border border-red-200 bg-red-50 p-4">
+                    <div className="space-y-2 border border-red-200 bg-red-50 p-4">
                       <p className="text-sm leading-6 text-red-700">{orderError}</p>
+                      {placedOrder && (
+                        <p className="text-xs leading-5 text-red-800/80">
+                          No duplicate order will be created when you retry. If your bank already
+                          deducted money, check{' '}
+                          <Link
+                            href={`/order-confirmation/${placedOrder.id}`}
+                            className="font-medium underline hover:text-maroon"
+                          >
+                            your order status
+                          </Link>{' '}
+                          before paying again.
+                        </p>
+                      )}
                     </div>
                   )}
 

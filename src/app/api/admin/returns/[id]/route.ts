@@ -3,30 +3,9 @@ import { readBoundedJson } from '@/lib/request-body';
    EIFA COUTURE — Admin Return Workflow Route
    ============================================
    POST /api/admin/returns/[id]
-   body: { action, notes?, restock? }
-   action: approve | reject | picked_up | received | refunded | exchanged
-
-   Every status change goes through the `admin_update_return` RPC
-   (transition map, stock, history row — see migration 20261114160000).
-
-   'refunded' also moves money, so it reuses the same two-step pattern
-   as the admin refund route: initiate_refund -> Razorpay ->
-   finalize_refund. To make a retry safe, the refund id is saved on the
-   return BEFORE Razorpay is called:
-     - refund processed but the return update failed -> retry skips
-       Razorpay and only finishes the status change (no double refund)
-     - refund still 'processing'                      -> blocked
-     - refund failed                                  -> a new refund
-       may be started
-
-   Pickup details (courier, tracking number, pickup date) are optional
-   and accepted only with 'approve' (from requested) and 'picked_up'
-   (from approved). They are saved BEFORE the status change so the
-   customer email sent for that change already contains them.
-
-   The refund is the item's share of what the customer actually paid
-   (coupon discount spread across items), never more than the
-   remaining refundable balance (initiate_refund enforces that).
+   body: { action, notes?, restock?, pickup? }
+   Handles return state transitions and refund initiation with
+   X-Refund-Idempotency plus definite vs ambiguous failure handling.
    ============================================ */
 
 import { NextResponse, type NextRequest } from 'next/server';
@@ -34,9 +13,10 @@ import { randomUUID } from 'crypto';
 import { z } from 'zod';
 
 import { logAdminAction } from '@/lib/admin/audit-log';
+import { logPaymentEvent, shortRef } from '@/lib/payment-log';
 import { rateLimit, rateLimitResponseHeaders, RATE_LIMITS } from '@/lib/rate-limit';
+import { createRazorpayRefund, RazorpayRefundError } from '@/lib/razorpay';
 import { recordRefundResult } from '@/lib/refund-result';
-import { createRazorpayRefund } from '@/lib/razorpay';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import type { UserRole } from '@/types/database';
@@ -77,6 +57,14 @@ const ERROR_RESPONSES: Record<string, { status: number; message: string }> = {
   invalid_refund_amount: { status: 400, message: 'Refund amount must be greater than zero.' },
   order_not_paid: { status: 409, message: 'Only paid orders can be refunded.' },
   order_already_refunded: { status: 409, message: 'This order has already been fully refunded.' },
+  refund_already_processing: {
+    status: 409,
+    message: 'Another refund is already processing for this order. Wait for reconciliation before retrying.',
+  },
+  refund_intent_conflict: {
+    status: 409,
+    message: 'Refund request conflict. Refresh this return and try again.',
+  },
   refund_exceeds_captured_amount: {
     status: 400,
     message: 'The refund would exceed the amount still refundable on this order.',
@@ -102,7 +90,6 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     return fail(400, 'Invalid return id.');
   }
 
-  // ---- Auth: same session + role check as the admin refund route ----
   const supabase = await createClient();
   const {
     data: { user },
@@ -157,7 +144,6 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   let refundAmount: number | null = null;
   let razorpayRefundId: string | null = null;
 
-  // ---------------- Pickup details (approve / picked_up only) ----------------
   const savesPickup =
     pickup !== undefined &&
     ((action === 'approve' && ret.status === 'requested') ||
@@ -176,13 +162,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     if (pickupError) return fail(500, 'Could not save the pickup details. Please try again.');
   }
 
-  // ---------------- Money step (only for 'refunded') ----------------
   if (toStatus === 'refunded') {
     if (ret.status !== 'received') {
       return fail(409, 'A return can only be refunded after it is marked received.');
     }
 
-    // A refund may already exist from an earlier attempt.
     let existing: { status: string; amount: number; razorpay_refund_id: string | null } | null = null;
     if (ret.refund_id) {
       const { data } = await service
@@ -194,11 +178,10 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     }
 
     if (existing?.status === 'processing') {
-      return fail(409, 'A refund for this return is already in progress.');
+      return fail(409, 'A refund for this return is already in progress. Wait for reconciliation before retrying.');
     }
 
     if (existing?.status === 'processed') {
-      // Money already moved; only the return status is left to record.
       refundAmount = Number(existing.amount);
       razorpayRefundId = existing.razorpay_refund_id;
     } else {
@@ -245,7 +228,6 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         razorpay_payment_id: string;
       };
 
-      // Link BEFORE calling Razorpay so a retry can see this attempt.
       const { error: linkError } = await service
         .from('order_returns')
         .update({ refund_id: refundId })
@@ -261,10 +243,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         return fail(500, 'Could not start the refund. Please try again.');
       }
 
+      const amountInPaise = Math.round(amount * 100);
       try {
         const result = await createRazorpayRefund({
           razorpayPaymentId,
-          amountInPaise: Math.round(amount * 100),
+          amountInPaise,
           idempotencyKey,
           notes: {
             internal_order_id: order.id,
@@ -275,11 +258,36 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
           },
         });
         razorpayRefundId = result.razorpayRefundId;
-        const recorded = await recordRefundResult(service, refundId, Math.round(amount * 100), result);
+        const recorded = await recordRefundResult(service, refundId, amountInPaise, result);
         if (recorded.status !== 'processed') {
-          return fail(409, 'Refund is not confirmed. Refresh this return after the provider updates its status.');
+          return fail(409, 'Refund is not confirmed yet. Refresh this return after the provider updates its status.');
         }
-      } catch {
+      } catch (err) {
+        if (err instanceof RazorpayRefundError && err.kind === 'definite_failure') {
+          await service.rpc('finalize_refund', {
+            p_refund_id: refundId,
+            p_status: 'failed',
+            p_razorpay_refund_id: null,
+            p_error_message: err.message.slice(0, 240),
+          });
+          logPaymentEvent('warn', 'return_refund_declined', {
+            orderId: order.id,
+            refundId: shortRef(refundId),
+            httpStatus: err.httpStatus,
+          });
+          return fail(400, 'The payment provider declined this refund. Verify the order payment status before retrying.');
+        }
+
+        await service.rpc('flag_refund_reconciliation', {
+          p_refund_id: refundId,
+          p_reconciliation_status: 'needs_reconciliation',
+          p_reason: 'Return refund outcome uncertain after provider error or timeout.',
+        });
+        logPaymentEvent('error', 'return_refund_ambiguous', {
+          orderId: order.id,
+          refundId: shortRef(refundId),
+          errorKind: err instanceof RazorpayRefundError ? err.kind : 'unknown',
+        });
         return fail(503, 'Refund outcome requires reconciliation. Do not start a new refund.');
       }
 
@@ -287,7 +295,6 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     }
   }
 
-  // ---------------- Status step (all actions) ----------------
   const { data: updated, error: updateError } = await service.rpc('admin_update_return', {
     p_return_id: returnId,
     p_admin_id: user.id,

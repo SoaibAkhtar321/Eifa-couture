@@ -3,28 +3,18 @@ import { readBoundedJson } from '@/lib/request-body';
    EIFA COUTURE — Customer Order Cancel Route
    ============================================
    POST /api/orders/[id]/cancel   body: { reason?: string }
-
-   Lets a signed-in customer cancel their OWN order before it ships.
-   All rules are enforced server-side inside the `cancel_order_by_customer`
-   RPC (migration 20261114150000): ownership, status, shipped_at, stock
-   restore, history row — under one row lock.
-
-   For a paid order the money has to go back. Razorpay is an external
-   HTTP call, so it follows the same two-step pattern as the admin
-   refund route: initiate_refund → Razorpay → finalize_refund. If any
-   refund step fails the order stays cancelled (the customer's intent
-   is honoured and stock is back), the refund row is marked failed, and
-   an admin can retry from the order's Refund panel. The response says
-   which of the two happened so the UI never over-promises.
+   Distinguishes refund outcomes accurately so the UI never claims a
+   refund succeeded when it is still processing or requires review.
    ============================================ */
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { randomUUID } from 'crypto';
 import { z } from 'zod';
 
+import { logPaymentEvent, shortRef } from '@/lib/payment-log';
 import { rateLimit, rateLimitResponseHeaders, RATE_LIMITS } from '@/lib/rate-limit';
+import { createRazorpayRefund, RazorpayRefundError } from '@/lib/razorpay';
 import { recordRefundResult } from '@/lib/refund-result';
-import { createRazorpayRefund } from '@/lib/razorpay';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 
@@ -100,7 +90,6 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     payment_provider: string;
   };
 
-  // ---- Unpaid order: nothing to refund. ----
   if (!result.needs_refund) {
     return NextResponse.json({
       orderId: result.id,
@@ -110,16 +99,17 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     });
   }
 
-  // ---- Paid order: refund the full amount. ----
   const amount = Number(result.total);
+  const amountInPaise = Math.round(amount * 100);
   const idempotencyKey = randomUUID();
 
-  type RefundOutcome = 'initiated' | 'pending_manual';
+  type RefundOutcome = 'initiated' | 'processing' | 'pending_manual';
   let refund: RefundOutcome = 'pending_manual';
+  let refundId: string | null = null;
 
   try {
     if (result.payment_provider !== 'razorpay') {
-      throw new Error('Order was not paid via Razorpay; refund must be handled manually.');
+      throw new Error('non_razorpay_order');
     }
 
     const { data: initiated, error: initiateError } = await service.rpc('initiate_refund', {
@@ -131,18 +121,16 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     });
 
     if (initiateError || !initiated) {
-      throw new Error(initiateError?.message ?? 'initiate_refund returned nothing');
+      throw new Error('initiate_refund_failed');
     }
 
-    const { refund_id: refundId, razorpay_payment_id: razorpayPaymentId } = initiated as {
-      refund_id: string;
-      razorpay_payment_id: string;
-    };
+    const initiatedRow = initiated as { refund_id: string; razorpay_payment_id: string };
+    refundId = initiatedRow.refund_id;
 
     try {
       const razorpayResult = await createRazorpayRefund({
-        razorpayPaymentId,
-        amountInPaise: Math.round(amount * 100),
+        razorpayPaymentId: initiatedRow.razorpay_payment_id,
+        amountInPaise,
         idempotencyKey,
         notes: {
           internal_order_id: result.id,
@@ -152,13 +140,46 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         },
       });
 
-      const recorded = await recordRefundResult(service, refundId, Math.round(amount * 100), razorpayResult);
-      if (recorded.status === 'failed') throw new Error('Provider declined refund.');
-      refund = 'initiated';
+      const recorded = await recordRefundResult(service, refundId, amountInPaise, razorpayResult);
+      if (recorded.status === 'failed') {
+        refund = 'pending_manual';
+      } else if (recorded.status === 'processing') {
+        refund = 'processing';
+      } else {
+        refund = 'initiated';
+      }
     } catch (err) {
-      // Keep ambiguous attempts processing; the webhook can reconcile.
-      throw err;
+      if (err instanceof RazorpayRefundError && err.kind === 'definite_failure') {
+        await service.rpc('finalize_refund', {
+          p_refund_id: refundId,
+          p_status: 'failed',
+          p_razorpay_refund_id: null,
+          p_error_message: err.message.slice(0, 240),
+        });
+        refund = 'pending_manual';
+      } else {
+        await service.rpc('flag_refund_reconciliation', {
+          p_refund_id: refundId,
+          p_reconciliation_status: 'needs_reconciliation',
+          p_reason: 'Customer cancel refund outcome uncertain after provider error or timeout.',
+        });
+        refund = 'processing';
+      }
+
+      logPaymentEvent('warn', 'order_cancel_refund_issue', {
+        orderId: result.id,
+        refundId: shortRef(refundId),
+        outcome: refund,
+        errorKind: err instanceof RazorpayRefundError ? err.kind : 'unknown',
+      });
     }
+
+    const historyNote =
+      refund === 'initiated'
+        ? `Refund of ₹${amount.toFixed(2)} processed for cancelled order.`
+        : refund === 'processing'
+          ? `Refund of ₹${amount.toFixed(2)} is awaiting confirmation from the payment provider.`
+          : 'Automatic refund could not be completed after customer cancel — manual review required.';
 
     await service.from('order_status_history').insert({
       order_id: result.id,
@@ -166,11 +187,13 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       previous_status: null,
       new_status: null,
       actor_type: 'system',
-      notes: `Refund of ₹${amount.toFixed(2)} initiated for cancelled order.`,
+      notes: historyNote,
     });
   } catch {
-    // The order IS cancelled; only the money movement needs a human.
-    console.error('[order-cancel] Refund needs review.');
+    logPaymentEvent('error', 'order_cancel_refund_error', {
+      orderId: result.id,
+      refundId: shortRef(refundId),
+    });
 
     await service.from('order_status_history').insert({
       order_id: result.id,

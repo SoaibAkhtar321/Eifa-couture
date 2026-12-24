@@ -4,22 +4,24 @@
    Server-only. When mark_order_paid() reports `cancelled_order_paid`
    (money arrived for an order the customer/admin had already
    cancelled), the order stays cancelled and this refunds the full
-   amount. Same pattern as the cancel route:
-   initiate_refund -> Razorpay -> finalize_refund.
-   Never throws: if the refund fails the order timeline says a manual
-   refund is needed, and admins already got an alert.
+   amount. Uses initiate_refund -> Razorpay (X-Refund-Idempotency) ->
+   recordRefundResult / flag_refund_reconciliation.
+   Never throws.
    ============================================ */
 
 import { randomUUID } from 'crypto';
 
+import { logPaymentEvent, shortRef } from '@/lib/payment-log';
+import { createRazorpayRefund, RazorpayRefundError } from '@/lib/razorpay';
 import { recordRefundResult } from '@/lib/refund-result';
-import { createRazorpayRefund } from '@/lib/razorpay';
 import { createServiceClient } from '@/lib/supabase/service';
+
+export type CancelledOrderRefundOutcome = 'initiated' | 'processing' | 'pending_manual';
 
 export async function refundPaymentOnCancelledOrder(params: {
   orderId: string;
   orderNumber: string;
-}): Promise<'initiated' | 'pending_manual'> {
+}): Promise<CancelledOrderRefundOutcome> {
   const service = createServiceClient();
   const idempotencyKey = randomUUID();
 
@@ -33,6 +35,8 @@ export async function refundPaymentOnCancelledOrder(params: {
       notes,
     });
 
+  let refundId: string | null = null;
+
   try {
     const { data: order } = await service
       .from('orders')
@@ -41,11 +45,20 @@ export async function refundPaymentOnCancelledOrder(params: {
       .single<{ total: number }>();
     if (!order) throw new Error('Order not found.');
 
-    const existing = await service.from('refunds').select('id')
-      .eq('order_id', params.orderId).in('status', ['processing', 'processed']).limit(1);
+    const existing = await service
+      .from('refunds')
+      .select('id, status')
+      .eq('order_id', params.orderId)
+      .in('status', ['processing', 'processed'])
+      .limit(1);
+
     if (existing.error) throw new Error('Refund state unavailable.');
-    if (existing.data?.length) return 'initiated';
+    if (existing.data?.length) {
+      return existing.data[0].status === 'processed' ? 'initiated' : 'processing';
+    }
+
     const amount = Number(order.total);
+    const amountInPaise = Math.round(amount * 100);
 
     const { data: initiated, error: initiateError } = await service.rpc('initiate_refund', {
       p_order_id: params.orderId,
@@ -55,18 +68,16 @@ export async function refundPaymentOnCancelledOrder(params: {
       p_initiated_by: null,
     });
     if (initiateError || !initiated) {
-      throw new Error(initiateError?.message ?? 'initiate_refund returned nothing');
+      throw new Error('initiate_refund_failed');
     }
 
-    const { refund_id: refundId, razorpay_payment_id: paymentId } = initiated as {
-      refund_id: string;
-      razorpay_payment_id: string;
-    };
+    const initiatedRow = initiated as { refund_id: string; razorpay_payment_id: string };
+    refundId = initiatedRow.refund_id;
 
     try {
       const result = await createRazorpayRefund({
-        razorpayPaymentId: paymentId,
-        amountInPaise: Math.round(amount * 100),
+        razorpayPaymentId: initiatedRow.razorpay_payment_id,
+        amountInPaise,
         idempotencyKey,
         notes: {
           internal_order_id: params.orderId,
@@ -75,17 +86,67 @@ export async function refundPaymentOnCancelledOrder(params: {
           source: 'payment_after_cancel',
         },
       });
-      const recorded = await recordRefundResult(service, refundId, Math.round(amount * 100), result);
-      if (recorded.status === 'failed') throw new Error('Provider declined refund.');
+
+      const recorded = await recordRefundResult(service, refundId, amountInPaise, result);
+      if (recorded.status === 'failed') {
+        await note(
+          'Automatic refund was declined for a payment received after cancellation — manual refund required.'
+        );
+        return 'pending_manual';
+      }
+
+      if (recorded.status === 'processing') {
+        await note(
+          `Refund of ₹${amount.toFixed(2)} is processing for a payment received after cancellation.`
+        );
+        return 'processing';
+      }
     } catch (err) {
-      // Keep ambiguous attempts processing; the webhook can reconcile.
-      throw err;
+      if (err instanceof RazorpayRefundError && err.kind === 'definite_failure') {
+        await service.rpc('finalize_refund', {
+          p_refund_id: refundId,
+          p_status: 'failed',
+          p_razorpay_refund_id: null,
+          p_error_message: err.message.slice(0, 240),
+        });
+        logPaymentEvent('error', 'cancelled_order_refund_declined', {
+          orderId: params.orderId,
+          refundId: shortRef(refundId),
+          httpStatus: err.httpStatus,
+          providerCode: err.providerCode,
+        });
+        await note(
+          'Automatic refund failed for a payment received after cancellation — needs manual refund from the Refund panel.'
+        );
+        return 'pending_manual';
+      }
+
+      // Ambiguous timeout / 5xx / 409 conflict: leave row 'processing' and flag reconciliation.
+      await service.rpc('flag_refund_reconciliation', {
+        p_refund_id: refundId,
+        p_reconciliation_status: 'needs_reconciliation',
+        p_reason: 'Outcome uncertain during automatic refund after cancellation.',
+      });
+      logPaymentEvent('warn', 'cancelled_order_refund_ambiguous', {
+        orderId: params.orderId,
+        refundId: shortRef(refundId),
+        errorKind: err instanceof RazorpayRefundError ? err.kind : 'unknown',
+      });
+      await note(
+        'Automatic refund for a payment received after cancellation is awaiting confirmation. Do not issue a duplicate refund before checking the Refunds panel.'
+      );
+      return 'processing';
     }
 
-    await note(`Refund of ₹${amount.toFixed(2)} initiated for a payment received after cancellation.`);
+    await note(
+      `Refund of ₹${amount.toFixed(2)} initiated for a payment received after cancellation.`
+    );
     return 'initiated';
   } catch {
-    console.error('[refund-cancelled-payment] Refund needs review.');
+    logPaymentEvent('error', 'cancelled_order_refund_error', {
+      orderId: params.orderId,
+      refundId: shortRef(refundId),
+    });
     await note(
       'Automatic refund failed for a payment received after cancellation — needs manual refund from the Refund panel.'
     );

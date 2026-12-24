@@ -17,17 +17,10 @@
 
 import { cookies } from 'next/headers';
 import { createServerClient } from '@supabase/ssr';
+import { createMockSupabaseClient } from './mock';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-if (!supabaseUrl || !supabaseAnonKey) {
-  throw new Error(
-    'Missing Supabase environment variables. ' +
-      'Ensure NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY ' +
-      'are set (see .env.example).'
-  );
-}
 
 /**
  * Creates a new Supabase client scoped to the current request, backed
@@ -35,9 +28,12 @@ if (!supabaseUrl || !supabaseAnonKey) {
  * cached at module scope), since it captures that request's cookies.
  */
 export async function createClient() {
+  if (!supabaseUrl || !supabaseAnonKey) {
+    return createMockSupabaseClient();
+  }
   const cookieStore = await cookies();
 
-  return createServerClient(supabaseUrl!, supabaseAnonKey!, {
+  return createServerClient(supabaseUrl, supabaseAnonKey, {
     cookies: {
       getAll() {
         return cookieStore.getAll();

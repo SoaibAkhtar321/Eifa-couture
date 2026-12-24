@@ -7,30 +7,22 @@ import { readBoundedJson } from '@/lib/request-body';
    matching Razorpay Order for that amount, and stamps
    `payment_provider_ref` on our order row so the two are linked.
 
-   Auth model: this route uses the SESSION-scoped client (RLS-bound)
-   to look up the order — a customer can only fetch their own order,
-   so this route can never be used to probe/pay another user's order
-   by guessing an id. The service-role client is only reached for the
-   `payment_provider_ref` UPDATE, since that column has no
-   authenticated-writable RLS policy (only the RPCs and this trusted
-   server code may set it).
-
-   Idempotent: if `payment_provider_ref` is already set (e.g. the
-   customer's browser retried this call, or they refreshed on the
-   checkout page), we return the existing Razorpay order rather than
-   creating a second one — Razorpay would happily create a duplicate
-   otherwise, leaving the customer with two live payment intents for
-   one internal order.
+   Auth model: session-scoped client (RLS-bound) verifies ownership.
+   Service-role client is only used for the claim/link update on
+   `payment_creation_claimed_at` / `payment_provider_ref`.
    ============================================ */
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 
+import { logPaymentEvent, shortRef } from '@/lib/payment-log';
 import { createRazorpayOrder, getRazorpayInstance } from '@/lib/razorpay';
 import { getClientIp, rateLimit, rateLimitResponseHeaders, RATE_LIMITS } from '@/lib/rate-limit';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import type { DbOrder } from '@/types/database';
+
+const STUCK_CLAIM_MS = 2 * 60 * 1000;
 
 const bodySchema = z.object({
   orderId: z.string().uuid(),
@@ -56,10 +48,7 @@ export async function POST(request: NextRequest) {
 
   const { orderId } = parsed.data;
 
-  // Session-scoped client: RLS ensures this SELECT can only ever see
-  // an order belonging to the signed-in user.
   const supabase = await createClient();
-
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -70,7 +59,9 @@ export async function POST(request: NextRequest) {
 
   const { data: order, error: fetchError } = await supabase
     .from('orders')
-    .select('id, order_number, total, status, cancelled_by, payment_status, payment_provider, payment_provider_ref, stock_settled_at')
+    .select(
+      'id, order_number, total, status, cancelled_by, payment_status, payment_provider, payment_provider_ref, stock_settled_at, payment_creation_claimed_at'
+    )
     .eq('id', orderId)
     .eq('user_id', user.id)
     .maybeSingle<
@@ -85,7 +76,7 @@ export async function POST(request: NextRequest) {
         | 'payment_provider'
         | 'payment_provider_ref'
         | 'stock_settled_at'
-      >
+      > & { payment_creation_claimed_at?: string | null }
     >();
 
   if (fetchError || !order) {
@@ -106,10 +97,6 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // A deliberately cancelled order (by the customer or an admin) must
-  // not be payable again — otherwise a late payment would settle and
-  // bring it back to life. System expiry (cancelled_by = 'system')
-  // stays retryable, as before.
   if (order.status === 'cancelled' || order.stock_settled_at !== null) {
     return NextResponse.json(
       { error: { message: 'This order was cancelled. Please place a new order.' } },
@@ -122,23 +109,59 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: { message: 'Invalid order total.' } }, { status: 400 });
   }
 
-  const pending = () => NextResponse.json(
-    { error: { message: 'Payment preparation is pending. Refresh shortly or contact support if it persists.' } },
-    { status: 503 }
-  );
+  const claimAgeMs = order.payment_creation_claimed_at
+    ? Date.now() - new Date(order.payment_creation_claimed_at).getTime()
+    : 0;
+  const preparationStatus =
+    !order.payment_provider_ref && claimAgeMs >= STUCK_CLAIM_MS
+      ? 'needs_reconciliation'
+      : 'preparing';
+
+  const pending = (statusOverride?: 'preparing' | 'needs_reconciliation') => {
+    const prepState = statusOverride ?? preparationStatus;
+    return NextResponse.json(
+      {
+        preparationStatus: prepState,
+        error: {
+          message:
+            prepState === 'needs_reconciliation'
+              ? 'Payment preparation is taking longer than expected. Please check your order status before retrying or contact support.'
+              : 'Payment preparation is pending. Refresh shortly or contact support if it persists.',
+        },
+      },
+      { status: 503 }
+    );
+  };
 
   if (order.payment_provider_ref) {
     try {
       const existing = await getRazorpayInstance().orders.fetch(order.payment_provider_ref);
-      if (existing.id !== order.payment_provider_ref || Number(existing.amount) !== amountInPaise ||
-          existing.currency !== 'INR' || existing.status === 'paid') return pending();
+      if (
+        existing.id !== order.payment_provider_ref ||
+        Number(existing.amount) !== amountInPaise ||
+        existing.currency !== 'INR' ||
+        existing.status === 'paid'
+      ) {
+        logPaymentEvent('warn', 'create_order_existing_mismatch', {
+          orderId: order.id,
+          providerOrderRef: shortRef(order.payment_provider_ref),
+          existingStatus: existing.status,
+        });
+        return pending('needs_reconciliation');
+      }
       return NextResponse.json({
-        razorpayOrderId: existing.id, amount: amountInPaise,
-        currency: existing.currency, orderNumber: order.order_number,
+        razorpayOrderId: existing.id,
+        amount: amountInPaise,
+        currency: existing.currency,
+        orderNumber: order.order_number,
       });
     } catch {
+      logPaymentEvent('warn', 'create_order_fetch_existing_failed', {
+        orderId: order.id,
+        providerOrderRef: shortRef(order.payment_provider_ref),
+      });
       // Never replace a payment reference after a transient gateway error.
-      return pending();
+      return pending('preparing');
     }
   }
 
@@ -146,35 +169,77 @@ export async function POST(request: NextRequest) {
   // Never clear a claim on ambiguous failures: the provider might have
   // created an order even when the HTTP response was lost.
   const service = createServiceClient();
-  const { data: claimed, error: claimError } = await service.from('orders')
+  const { data: claimed, error: claimError } = await service
+    .from('orders')
     .update({ payment_creation_claimed_at: new Date().toISOString() })
-    .eq('id', order.id).eq('user_id', user.id)
-    .eq('status', order.status).eq('payment_status', order.payment_status)
-    .is('stock_settled_at', null).is('payment_provider_ref', null).is('payment_creation_claimed_at', null)
-    .select('id').maybeSingle();
+    .eq('id', order.id)
+    .eq('user_id', user.id)
+    .eq('status', order.status)
+    .eq('payment_status', order.payment_status)
+    .is('stock_settled_at', null)
+    .is('payment_provider_ref', null)
+    .is('payment_creation_claimed_at', null)
+    .select('id')
+    .maybeSingle();
+
   if (claimError || !claimed) return pending();
 
   try {
     const intent = await createRazorpayOrder({
-      amountInPaise, internalOrderId: order.id, orderNumber: order.order_number,
+      amountInPaise,
+      internalOrderId: order.id,
+      orderNumber: order.order_number,
     });
-    if (intent.amount !== amountInPaise || intent.currency !== 'INR') return pending();
-    const { data: linked, error: linkError } = await service.from('orders')
+
+    if (intent.amount !== amountInPaise || intent.currency !== 'INR') {
+      logPaymentEvent('error', 'create_order_intent_mismatch', {
+        orderId: order.id,
+        expectedPaise: amountInPaise,
+        actualPaise: intent.amount,
+        currency: intent.currency,
+      });
+      return pending('needs_reconciliation');
+    }
+
+    const { data: linked, error: linkError } = await service
+      .from('orders')
       .update({ payment_provider_ref: intent.razorpayOrderId })
-      .eq('id', order.id).is('payment_provider_ref', null)
-      .select('status, cancelled_by, payment_status').maybeSingle();
-    if (linkError || !linked || linked.status === 'cancelled' ||
-        ['paid', 'partially_refunded', 'refunded'].includes(linked.payment_status)) return pending();
+      .eq('id', order.id)
+      .is('payment_provider_ref', null)
+      .select('status, cancelled_by, payment_status')
+      .maybeSingle();
+
+    if (
+      linkError ||
+      !linked ||
+      linked.status === 'cancelled' ||
+      ['paid', 'partially_refunded', 'refunded'].includes(linked.payment_status)
+    ) {
+      logPaymentEvent('warn', 'create_order_link_conflict', {
+        orderId: order.id,
+        providerOrderRef: shortRef(intent.razorpayOrderId),
+        linkedStatus: linked?.status ?? null,
+      });
+      return pending('needs_reconciliation');
+    }
+
     await service.from('order_status_history').insert({
-      order_id: order.id, event_type: 'razorpay_order_created',
-      actor_type: 'customer', actor_id: user.id,
+      order_id: order.id,
+      event_type: 'razorpay_order_created',
+      actor_type: 'customer',
+      actor_id: user.id,
     });
+
     return NextResponse.json({
-      razorpayOrderId: intent.razorpayOrderId, amount: intent.amount,
-      currency: intent.currency, orderNumber: order.order_number,
+      razorpayOrderId: intent.razorpayOrderId,
+      amount: intent.amount,
+      currency: intent.currency,
+      orderNumber: order.order_number,
     });
   } catch {
-    console.error('[create-order] Payment preparation requires reconciliation.');
-    return pending();
+    logPaymentEvent('error', 'create_order_provider_failed', {
+      orderId: order.id,
+    });
+    return pending('needs_reconciliation');
   }
 }

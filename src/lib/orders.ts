@@ -193,6 +193,10 @@ export interface OrderSummary {
    *  orders the customer or an admin deliberately cancelled. */
   cancelledBy: DbOrder['cancelled_by'];
   refunds: CustomerRefundSummary[];
+  /** True when at least one refund row is still awaiting provider confirmation. */
+  hasProcessingRefund: boolean;
+  /** True when a refund attempt failed and no processed refund covers it yet. */
+  hasFailedRefund: boolean;
 }
 
 export async function fetchOrders(userId: string): Promise<{ data: OrderSummary[]; error: unknown }> {
@@ -244,6 +248,10 @@ export async function fetchOrders(userId: string): Promise<{ data: OrderSummary[
     shippedAt: row.shipped_at,
     cancelledBy: row.cancelled_by,
     refunds: toCustomerRefunds(row.refunds),
+    hasProcessingRefund: (row.refunds ?? []).some((r) => r.status === 'processing'),
+    hasFailedRefund:
+      (row.refunds ?? []).some((r) => r.status === 'failed') &&
+      !(row.refunds ?? []).some((r) => r.status === 'processed' || r.status === 'processing'),
   }));
 
   return { data: summaries, error: null };
@@ -313,6 +321,10 @@ export async function fetchOrderById(
         unitPrice: Number(item.unit_price),
       })),
       refunds: toCustomerRefunds(row.refunds),
+      hasProcessingRefund: (row.refunds ?? []).some((r) => r.status === 'processing'),
+      hasFailedRefund:
+        (row.refunds ?? []).some((r) => r.status === 'failed') &&
+        !(row.refunds ?? []).some((r) => r.status === 'processed' || r.status === 'processing'),
     },
     error: null,
   };

@@ -2,136 +2,234 @@ import { readBoundedText } from '@/lib/request-body';
 /* ============================================
    EIFA COUTURE — Razorpay Webhook Handler
    ============================================
-   The AUTHORITATIVE settlement path. Unlike /api/payments/razorpay/verify
-   (which depends on the customer's browser successfully calling back),
-   this route is called directly by Razorpay's servers and is the
-   source of truth for payment outcomes — it's what catches a paid
-   order whose browser tab closed before the client-side verify call
-   could fire, and what releases stock for payments that genuinely
-   failed.
-
-   Security: verified via HMAC over the RAW request body using
-   RAZORPAY_WEBHOOK_SECRET (configured separately from the API
-   key/secret, in the Razorpay dashboard's Webhooks section — see
-   lib/razorpay.ts for why these are two different secrets). This is
-   the ONLY auth on this route — there is no user session, since
-   Razorpay's servers aren't a logged-in user. Do not add
-   session/cookie-based checks here; they'd never pass.
-
-   Idempotency: both `mark_order_paid` and `release_order_reservation`
-   are idempotent RPCs, and Razorpay explicitly redelivers webhooks on
-   timeout/non-2xx, so every branch below is safe to run more than
-   once for the same event.
-
-   Configure in Razorpay dashboard → Settings → Webhooks:
-     URL: https://<your-domain>/api/webhooks/razorpay
-     Events: payment.authorized, payment.captured, payment.failed,
-             refund.processed, refund.failed
-
-   Refund reconciliation (added alongside migration
-   0017_refund_management.sql): the admin refund route
-   (/api/admin/orders/[id]/refund) already calls `finalize_refund`
-   synchronously right after Razorpay's refund API responds, so in
-   the normal case these two events are no-ops here (finalize_refund
-   is idempotent — see the migration). They exist to close the one
-   gap that route's own comment calls out: if the server process dies
-   between Razorpay confirming the refund and our finalize_refund
-   call running, the `refunds` row is stuck 'processing' forever with
-   no other signal that the money actually moved. These branches
-   reuse the exact same `finalize_refund` RPC that route uses, so
-   there is no duplicated settlement logic — just an additional,
-   independent trigger for it.
+   The AUTHORITATIVE settlement path. Verifies HMAC-SHA256 over the raw
+   request body with RAZORPAY_WEBHOOK_SECRET, persists delivery state
+   in `payment_webhook_events` for deduplication and crash recovery,
+   records per-attempt payment history, safely processes refunds (plus
+   external refund detection), and logs payment disputes for read-only
+   merchant review.
    ============================================ */
 
+import crypto from 'crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 
+import { logPaymentEvent, shortRef } from '@/lib/payment-log';
+import {
+  DISPUTE_WEBHOOK_EVENTS,
+  normalizeRazorpayMethod,
+  RazorpayWebhookSchema,
+  verifyWebhookSignature,
+  WEBHOOK_MAX_BODY_BYTES,
+  type RazorpayWebhookPayload,
+} from '@/lib/razorpay';
 import { refundPaymentOnCancelledOrder } from '@/lib/refund-cancelled-payment';
-import { verifyWebhookSignature } from '@/lib/razorpay';
 import { createServiceClient } from '@/lib/supabase/service';
 
-interface RazorpayWebhookPayload {
-  event: string;
-  payload: {
-    payment?: {
-      entity?: {
-        id: string;
-        order_id: string;
-        status: string;
-        amount: number;
-        currency: string;
-        notes?: { internal_order_id?: string };
-        // Already present on every payment.captured delivery — no
-        // extra Razorpay API call needed to read these. `method` is
-        // Razorpay's own classification (card / upi / netbanking /
-        // wallet / emi / other); `card.type` is only present when
-        // method === 'card' and distinguishes credit vs. debit.
-        method?: string;
-        card?: { type?: string } | null;
-      };
-    };
-    refund?: {
-      entity?: {
-        id: string;
-        payment_id: string;
-        amount: number;
-        notes?: { refund_id?: string };
-        status: string;
-      };
-    };
-  };
+interface ClaimResult {
+  action: 'process' | 'skip' | 'conflict' | 'in_progress';
+  id?: string;
+  status?: string;
+  attempt_count?: number;
+  recovered?: boolean;
+}
+
+const DISPUTE_EVENT_SET = new Set<string>(DISPUTE_WEBHOOK_EVENTS);
+
+function deriveEventId(headerId: string | null, payloadHash: string): string {
+  const cleaned = headerId?.trim();
+  if (cleaned && /^[A-Za-z0-9._:-]{1,128}$/.test(cleaned)) {
+    return cleaned;
+  }
+  return `sha256:${payloadHash}`;
+}
+
+function parseRespondBy(value: number | string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return new Date(value * 1000).toISOString();
+  }
+  if (typeof value === 'string') {
+    const asNumber = Number(value);
+    if (Number.isFinite(asNumber) && asNumber > 0) {
+      return new Date(asNumber * 1000).toISOString();
+    }
+    const parsed = Date.parse(value);
+    if (!Number.isNaN(parsed)) {
+      return new Date(parsed).toISOString();
+    }
+  }
+  return null;
 }
 
 export async function POST(request: NextRequest) {
-  // MUST read as raw text for signature verification — parsing to
-  // JSON and re-stringifying would change whitespace/key order and
-  // break the HMAC comparison against Razorpay's signature.
-  const rawBody = await readBoundedText(request, 256 * 1024);
-  if (rawBody === null) return NextResponse.json({ error: { message: 'Invalid body.' } }, { status: 400 });
-  const signatureHeader = request.headers.get('x-razorpay-signature');
+  const rawBody = await readBoundedText(request, WEBHOOK_MAX_BODY_BYTES);
+  if (rawBody === null) {
+    return NextResponse.json({ error: { message: 'Invalid body.' } }, { status: 400 });
+  }
 
+  const signatureHeader = request.headers.get('x-razorpay-signature');
   if (!signatureHeader) {
     return NextResponse.json({ error: { message: 'Missing signature.' } }, { status: 400 });
   }
 
-  let signatureValid: boolean;
+  let signatureValid = false;
   try {
     signatureValid = verifyWebhookSignature(rawBody, signatureHeader);
   } catch {
-    // Misconfigured RAZORPAY_WEBHOOK_SECRET — fail closed.
+    logPaymentEvent('error', 'webhook_secret_missing');
     return NextResponse.json({ error: { message: 'Webhook not configured.' } }, { status: 500 });
   }
 
   if (!signatureValid) {
+    logPaymentEvent('warn', 'webhook_signature_invalid');
     return NextResponse.json({ error: { message: 'Invalid signature.' } }, { status: 400 });
   }
 
-  let event: RazorpayWebhookPayload;
+  let rawJson: unknown;
   try {
-    event = JSON.parse(rawBody);
+    rawJson = JSON.parse(rawBody);
   } catch {
     return NextResponse.json({ error: { message: 'Invalid JSON.' } }, { status: 400 });
   }
 
-  if (event.event === 'refund.processed' || event.event === 'refund.failed') {
-    return handleRefundEvent(event);
+  const parsed = RazorpayWebhookSchema.safeParse(rawJson);
+  if (!parsed.success) {
+    logPaymentEvent('warn', 'webhook_payload_invalid');
+    return NextResponse.json({ error: { message: 'Invalid webhook payload.' } }, { status: 400 });
   }
 
-  const paymentEntity = event.payload?.payment?.entity;
+  const event = parsed.data;
+  const payloadHash = crypto.createHash('sha256').update(rawBody).digest('hex');
+  const eventId = deriveEventId(request.headers.get('x-razorpay-event-id'), payloadHash);
+  const serviceClient = createServiceClient();
+
+  const { data: claimData, error: claimError } = await serviceClient.rpc('claim_webhook_event', {
+    p_provider: 'razorpay',
+    p_event_id: eventId,
+    p_event_type: event.event,
+    p_payload_hash: payloadHash,
+    p_stale_seconds: 300,
+  });
+
+  if (claimError || !claimData) {
+    logPaymentEvent('error', 'webhook_claim_failed', {
+      eventType: event.event,
+      eventRef: shortRef(eventId),
+      code: claimError?.code ?? null,
+    });
+    return NextResponse.json({ error: { message: 'Webhook tracking unavailable.' } }, { status: 503 });
+  }
+
+  const claim = claimData as ClaimResult;
+  if (claim.action === 'skip') {
+    return NextResponse.json({ received: true, duplicate: true });
+  }
+  if (claim.action === 'conflict') {
+    logPaymentEvent('warn', 'webhook_event_id_conflict', {
+      eventType: event.event,
+      eventRef: shortRef(eventId),
+    });
+    return NextResponse.json({ error: { message: 'Event conflict.' } }, { status: 409 });
+  }
+  if (claim.action === 'in_progress') {
+    return NextResponse.json({ error: { message: 'Event already processing.' } }, { status: 503 });
+  }
+
+  let finished = false;
+  const finish = async (
+    status: 'processed' | 'ignored' | 'failed',
+    meta?: {
+      lastError?: string | null;
+      orderId?: string | null;
+      paymentId?: string | null;
+      refundId?: string | null;
+      disputeId?: string | null;
+    }
+  ) => {
+    finished = true;
+    await serviceClient.rpc('complete_webhook_event', {
+      p_event_id: eventId,
+      p_provider: 'razorpay',
+      p_status: status,
+      p_last_error: meta?.lastError ?? null,
+      p_related_order_id: meta?.orderId ?? null,
+      p_related_payment_id: meta?.paymentId ?? null,
+      p_related_refund_id: meta?.refundId ?? null,
+      p_related_dispute_id: meta?.disputeId ?? null,
+    });
+  };
+
+  try {
+    let response: NextResponse;
+    if (event.event === 'refund.created' || event.event === 'refund.processed' || event.event === 'refund.failed') {
+      response = await handleRefundEvent(serviceClient, event, finish);
+    } else if (DISPUTE_EVENT_SET.has(event.event)) {
+      response = await handleDisputeEvent(serviceClient, event, eventId, finish);
+    } else if (
+      event.event === 'payment.authorized' ||
+      event.event === 'payment.captured' ||
+      event.event === 'order.paid' ||
+      event.event === 'payment.failed'
+    ) {
+      response = await handlePaymentEvent(serviceClient, event, signatureHeader, finish);
+    } else {
+      await finish('ignored');
+      return NextResponse.json({ received: true, ignored: true });
+    }
+
+    if (!finished && response.status >= 400) {
+      await finish('failed', { lastError: 'order_lookup_error' });
+    }
+    return response;
+  } catch (err) {
+    const code = err instanceof Error ? err.name : 'unexpected_error';
+    logPaymentEvent('error', 'webhook_unhandled_error', {
+      eventType: event.event,
+      eventRef: shortRef(eventId),
+      errorName: code,
+    });
+    await finish('failed', { lastError: 'unhandled_processing_error' });
+    return NextResponse.json({ error: { message: 'Webhook processing failed.' } }, { status: 500 });
+  }
+}
+
+type FinishFn = (
+  status: 'processed' | 'ignored' | 'failed',
+  meta?: {
+    lastError?: string | null;
+    orderId?: string | null;
+    paymentId?: string | null;
+    refundId?: string | null;
+    disputeId?: string | null;
+  }
+) => Promise<void>;
+
+async function handlePaymentEvent(
+  serviceClient: ReturnType<typeof createServiceClient>,
+  event: RazorpayWebhookPayload,
+  signatureHeader: string,
+  finish: FinishFn
+): Promise<NextResponse> {
+  const paymentEntity = event.payload.payment?.entity;
+  const orderEntity = event.payload.order?.entity;
 
   if (!paymentEntity) {
-    // Event type we don't act on. Acknowledge with 200 so Razorpay
-    // doesn't retry it forever.
+    await finish('ignored', { lastError: 'missing_payment_entity' });
     return NextResponse.json({ received: true });
   }
 
-  const razorpayOrderId = paymentEntity.order_id;
+  const razorpayOrderId = orderEntity?.id ?? paymentEntity.order_id;
   const razorpayPaymentId = paymentEntity.id;
 
-  const serviceClient = createServiceClient();
+  if (orderEntity && orderEntity.id !== paymentEntity.order_id) {
+    logPaymentEvent('warn', 'webhook_order_payment_id_mismatch', {
+      eventType: event.event,
+      providerOrderRef: shortRef(orderEntity.id),
+    });
+    await finish('failed', { lastError: 'order_payment_mismatch', paymentId: razorpayPaymentId });
+    return NextResponse.json({ error: { message: 'Order does not match payment.' } }, { status: 400 });
+  }
 
-  // Look up our internal order by the Razorpay order id we stamped
-  // onto payment_provider_ref in the create-order route — this is the
-  // join key between "their" order and "ours".
   const { data: order, error: fetchError } = await serviceClient
     .from('orders')
     .select('id, payment_status, total, payment_provider')
@@ -139,152 +237,394 @@ export async function POST(request: NextRequest) {
     .maybeSingle<{ id: string; payment_status: string; total: number; payment_provider: string }>();
 
   if (fetchError) return NextResponse.json({ error: { message: 'Order lookup failed.' } }, { status: 503 });
-  if (!order) return NextResponse.json({ error: { message: 'Order mapping not available.' } }, { status: 503 });
 
-  if (order.payment_provider !== 'razorpay' || paymentEntity.currency !== 'INR' ||
-      Number(paymentEntity.amount) !== Math.round(Number(order.total) * 100)) {
+  if (!order) {
+    logPaymentEvent('warn', 'webhook_order_not_found', {
+      eventType: event.event,
+      providerOrderRef: shortRef(razorpayOrderId),
+    });
+    await finish('failed', { lastError: 'order_mapping_missing', paymentId: razorpayPaymentId });
+    return NextResponse.json({ error: { message: 'Order mapping not available.' } }, { status: 503 });
+  }
+
+  const expectedPaise = Math.round(Number(order.total) * 100);
+  if (
+    order.payment_provider !== 'razorpay' ||
+    paymentEntity.currency !== 'INR' ||
+    Number(paymentEntity.amount) !== expectedPaise ||
+    (orderEntity && (orderEntity.currency !== 'INR' || Number(orderEntity.amount) !== expectedPaise))
+  ) {
+    logPaymentEvent('warn', 'webhook_amount_currency_mismatch', {
+      orderId: order.id,
+      eventType: event.event,
+      paymentRef: shortRef(razorpayPaymentId),
+    });
+    await finish('failed', {
+      lastError: 'payment_order_mismatch',
+      orderId: order.id,
+      paymentId: razorpayPaymentId,
+    });
     return NextResponse.json({ error: { message: 'Payment does not match the order.' } }, { status: 400 });
   }
 
+  const paymentMethod = normalizeRazorpayMethod(paymentEntity);
+
   if (event.event === 'payment.authorized') {
-    // Manual-capture flow: the payment is held/authorized but not yet
-    // captured, so order/payment status don't change here — only
-    // `payment.captured` (via mark_order_paid) settles the order. This
-    // is a pure audit entry so an authorized-but-never-captured payment
-    // still shows up in the timeline. Best-effort: a logging failure
-    // must not turn into a 500, since Razorpay would just redeliver
-    // forever for an event that doesn't require any state change.
+    await serviceClient.rpc('record_payment_attempt', {
+      p_order_id: order.id,
+      p_razorpay_order_id: razorpayOrderId,
+      p_razorpay_payment_id: razorpayPaymentId,
+      p_status: 'authorized',
+      p_amount_paise: Number(paymentEntity.amount),
+      p_currency: paymentEntity.currency,
+      p_payment_method: paymentMethod,
+      p_source: 'webhook',
+    });
+
     const { error: historyError } = await serviceClient.from('order_status_history').insert({
       order_id: order.id,
       event_type: 'payment_authorized',
       actor_type: 'webhook',
-      notes: razorpayPaymentId,
+      notes: `Payment attempt ${razorpayPaymentId} authorized.`,
     });
 
     if (historyError) {
-      console.error('Failed to record payment_authorized history:', historyError.message);
+      logPaymentEvent('warn', 'webhook_authorized_history_failed', { orderId: order.id });
     }
 
+    await finish('processed', { orderId: order.id, paymentId: razorpayPaymentId });
     return NextResponse.json({ received: true });
   }
 
-  if (event.event === 'payment.captured') {
-    if (paymentEntity.status !== 'captured') return NextResponse.json({ error: { message: 'Invalid capture.' } }, { status: 400 });
+  if (event.event === 'payment.captured' || event.event === 'order.paid') {
+    if (paymentEntity.status !== 'captured') {
+      await finish('failed', {
+        lastError: 'invalid_capture_status',
+        orderId: order.id,
+        paymentId: razorpayPaymentId,
+      });
+      return NextResponse.json({ error: { message: 'Invalid capture.' } }, { status: 400 });
+    }
+
+    await serviceClient.rpc('record_payment_attempt', {
+      p_order_id: order.id,
+      p_razorpay_order_id: razorpayOrderId,
+      p_razorpay_payment_id: razorpayPaymentId,
+      p_status: 'captured',
+      p_amount_paise: Number(paymentEntity.amount),
+      p_currency: paymentEntity.currency,
+      p_payment_method: paymentMethod,
+      p_source: 'webhook',
+    });
+
     const { data: settled, error: rpcError } = await serviceClient.rpc('mark_order_paid', {
       p_order_id: order.id,
       p_razorpay_payment_id: razorpayPaymentId,
       p_razorpay_signature: signatureHeader,
-      p_payment_method: derivePaymentMethod(paymentEntity),
+      p_payment_method: paymentMethod,
       p_actor_type: 'webhook',
     });
 
     if (rpcError) {
-      // Real failure (e.g. DB hiccup) — return 500 so Razorpay
-      // retries this delivery later rather than silently losing it.
-      return NextResponse.json({ error: { message: 'Failed to settle order.' } }, { status: 500 });
+      const isConflict = rpcError.message?.includes('payment_id_conflict');
+      logPaymentEvent(isConflict ? 'warn' : 'error', 'webhook_mark_order_paid_failed', {
+        orderId: order.id,
+        eventType: event.event,
+        paymentRef: shortRef(razorpayPaymentId),
+        conflict: isConflict,
+        code: rpcError.code ?? null,
+      });
+      await finish('failed', {
+        lastError: isConflict ? 'payment_id_conflict' : 'mark_order_paid_failed',
+        orderId: order.id,
+        paymentId: razorpayPaymentId,
+      });
+      return NextResponse.json(
+        { error: { message: 'Failed to settle order.' } },
+        { status: isConflict ? 409 : 500 }
+      );
     }
 
     if (settled?.cancelled_order_paid) {
-      // Paid after cancellation: refund automatically. Still 200 -
-      // a retry would not re-trigger the refund (already processed).
       await refundPaymentOnCancelledOrder({
         orderId: order.id,
         orderNumber: settled.order_number,
       });
     }
 
+    await finish('processed', { orderId: order.id, paymentId: razorpayPaymentId });
     return NextResponse.json({ received: true });
   }
 
-  if (event.event === 'payment.failed') {
-    const { error: rpcError } = await serviceClient.rpc('release_order_reservation', {
-      p_order_id: order.id,
-      p_reason: 'payment_failed',
-      p_actor_type: 'webhook',
+  // payment.failed: record the failed attempt without cancelling the whole
+  // order or wiping its reservation, because another payment attempt on the
+  // same order may already be authorized/captured or attempted next.
+  await serviceClient.rpc('record_payment_attempt', {
+    p_order_id: order.id,
+    p_razorpay_order_id: razorpayOrderId,
+    p_razorpay_payment_id: razorpayPaymentId,
+    p_status: 'failed',
+    p_amount_paise: Number(paymentEntity.amount),
+    p_currency: paymentEntity.currency,
+    p_payment_method: paymentMethod,
+    p_error_code: paymentEntity.error_code ?? null,
+    p_error_reason: paymentEntity.error_reason ?? null,
+    p_error_description: paymentEntity.error_description ?? null,
+    p_source: 'webhook',
+  });
+
+  if (!['paid', 'partially_refunded', 'refunded'].includes(order.payment_status)) {
+    const reasonText = paymentEntity.error_reason
+      ? ` (${paymentEntity.error_reason.replace(/_/g, ' ')})`
+      : '';
+    await serviceClient.from('order_status_history').insert({
+      order_id: order.id,
+      event_type: 'payment_failed',
+      actor_type: 'webhook',
+      notes: `Payment attempt ${razorpayPaymentId} failed${reasonText}. Order remains open for retry until reservation expires.`,
     });
-
-    if (rpcError) {
-      return NextResponse.json({ error: { message: 'Failed to release order.' } }, { status: 500 });
-    }
-
-    return NextResponse.json({ received: true });
   }
 
-  // Any other event type (refund.created, order.paid, etc.) — not
-  // handled yet. Acknowledge so Razorpay stops retrying it.
+  logPaymentEvent('info', 'webhook_payment_attempt_failed_recorded', {
+    orderId: order.id,
+    paymentRef: shortRef(razorpayPaymentId),
+    orderAlreadyPaid: ['paid', 'partially_refunded', 'refunded'].includes(order.payment_status),
+    errorCode: paymentEntity.error_code ?? null,
+  });
+
+  await finish('processed', { orderId: order.id, paymentId: razorpayPaymentId });
   return NextResponse.json({ received: true });
 }
 
-/**
- * Maps Razorpay's payment.entity method/card fields to the bucket
- * names used by the Financial Dashboard's Payment Method Analytics
- * (see migration 0019). Pure/no side effects — does not call
- * Razorpay or the database, just reads fields already present on the
- * webhook payload.
- */
-function derivePaymentMethod(entity: {
-  method?: string;
-  card?: { type?: string } | null;
-}): string | null {
-  const method = entity.method?.toLowerCase();
-
-  if (!method) return null;
-
-  if (method === 'card') {
-    const cardType = entity.card?.type?.toLowerCase();
-    if (cardType === 'credit') return 'credit_card';
-    if (cardType === 'debit') return 'debit_card';
-    return 'card';
-  }
-
-  if (['upi', 'netbanking', 'wallet', 'emi'].includes(method)) {
-    return method;
-  }
-
-  return 'other';
-}
-
-async function handleRefundEvent(event: RazorpayWebhookPayload): Promise<NextResponse> {
-  const refundEntity = event.payload?.refund?.entity;
+async function handleRefundEvent(
+  serviceClient: ReturnType<typeof createServiceClient>,
+  event: RazorpayWebhookPayload,
+  finish: FinishFn
+): Promise<NextResponse> {
+  const refundEntity = event.payload.refund?.entity;
 
   if (!refundEntity) {
+    await finish('ignored', { lastError: 'missing_refund_entity' });
     return NextResponse.json({ received: true });
   }
 
-  const serviceClient = createServiceClient();
+  type RefundMatch = {
+    id: string;
+    order_id: string;
+    status: string;
+    razorpay_payment_id: string;
+    amount: number;
+    razorpay_refund_id: string | null;
+  };
 
-  type RefundMatch = { id: string; status: string; razorpay_payment_id: string; amount: number; razorpay_refund_id: string | null };
-  const byRef = await serviceClient.from('refunds')
-    .select('id,status,razorpay_payment_id,amount,razorpay_refund_id')
-    .eq('razorpay_refund_id', refundEntity.id).maybeSingle<RefundMatch>();
-  if (byRef.error) return NextResponse.json({ error: { message: 'Refund lookup failed.' } }, { status: 503 });
+  const byRef = await serviceClient
+    .from('refunds')
+    .select('id,order_id,status,razorpay_payment_id,amount,razorpay_refund_id')
+    .eq('razorpay_refund_id', refundEntity.id)
+    .maybeSingle<RefundMatch>();
+
+  if (byRef.error) {
+    await finish('failed', { lastError: 'refund_lookup_error', refundId: refundEntity.id });
+    return NextResponse.json({ error: { message: 'Refund lookup failed.' } }, { status: 503 });
+  }
+
   let refundRow = byRef.data;
   const internalId = refundEntity.notes?.refund_id;
   if (!refundRow && typeof internalId === 'string' && /^[0-9a-f-]{36}$/i.test(internalId)) {
-    const byId = await serviceClient.from('refunds')
-      .select('id,status,razorpay_payment_id,amount,razorpay_refund_id')
-      .eq('id', internalId).maybeSingle<RefundMatch>();
-    if (byId.error) return NextResponse.json({ error: { message: 'Refund lookup failed.' } }, { status: 503 });
+    const byId = await serviceClient
+      .from('refunds')
+      .select('id,order_id,status,razorpay_payment_id,amount,razorpay_refund_id')
+      .eq('id', internalId)
+      .maybeSingle<RefundMatch>();
+
+    if (byId.error) {
+      await finish('failed', { lastError: 'refund_lookup_error', refundId: refundEntity.id });
+      return NextResponse.json({ error: { message: 'Refund lookup failed.' } }, { status: 503 });
+    }
     refundRow = byId.data;
   }
-  if (!refundRow) return NextResponse.json({ error: { message: 'Refund mapping unavailable.' } }, { status: 503 });
-  if (refundRow.razorpay_payment_id !== refundEntity.payment_id ||
-      Math.round(Number(refundRow.amount) * 100) !== Number(refundEntity.amount) ||
-      (refundRow.razorpay_refund_id && refundRow.razorpay_refund_id !== refundEntity.id) ||
-      refundEntity.status !== (event.event === 'refund.processed' ? 'processed' : 'failed')) {
+
+  // External refund initiated outside the app (e.g. Razorpay dashboard).
+  // Record and flag it for admin verification instead of failing forever.
+  if (!refundRow) {
+    const { data: extResult, error: extError } = await serviceClient.rpc('record_external_refund', {
+      p_razorpay_payment_id: refundEntity.payment_id,
+      p_razorpay_refund_id: refundEntity.id,
+      p_amount_paise: Number(refundEntity.amount),
+      p_provider_status: refundEntity.status,
+      p_event_type: event.event,
+    });
+
+    if (extError) {
+      logPaymentEvent('error', 'webhook_external_refund_record_failed', {
+        refundRef: shortRef(refundEntity.id),
+        eventType: event.event,
+      });
+      await finish('failed', { lastError: 'external_refund_record_failed', refundId: refundEntity.id });
+      return NextResponse.json({ error: { message: 'Refund mapping unavailable.' } }, { status: 503 });
+    }
+
+    if (!extResult?.matched) {
+      logPaymentEvent('warn', 'webhook_external_refund_unmatched_order', {
+        refundRef: shortRef(refundEntity.id),
+        paymentRef: shortRef(refundEntity.payment_id),
+      });
+      await finish('failed', { lastError: 'refund_order_unmatched', refundId: refundEntity.id });
+      return NextResponse.json({ error: { message: 'Refund mapping unavailable.' } }, { status: 503 });
+    }
+
+    await finish('processed', {
+      orderId: extResult.order_id,
+      paymentId: refundEntity.payment_id,
+      refundId: refundEntity.id,
+    });
+    return NextResponse.json({ received: true, external: true });
+  }
+
+  // Validate invariant match before mutating the refund row.
+  const expectedFinalStatus = event.event === 'refund.processed' ? 'processed' : event.event === 'refund.failed' ? 'failed' : null;
+  if (
+    refundRow.razorpay_payment_id !== refundEntity.payment_id ||
+    Math.round(Number(refundRow.amount) * 100) !== Number(refundEntity.amount) ||
+    (refundRow.razorpay_refund_id && refundRow.razorpay_refund_id !== refundEntity.id) ||
+    (expectedFinalStatus && refundEntity.status !== expectedFinalStatus)
+  ) {
+    await serviceClient.rpc('flag_refund_reconciliation', {
+      p_refund_id: refundRow.id,
+      p_reconciliation_status: 'needs_reconciliation',
+      p_reason: 'Webhook refund payload did not match local refund record.',
+      p_provider_status: refundEntity.status,
+      p_razorpay_refund_id: refundEntity.id,
+    });
+    await finish('failed', {
+      lastError: 'refund_payload_mismatch',
+      orderId: refundRow.order_id,
+      paymentId: refundEntity.payment_id,
+      refundId: refundEntity.id,
+    });
     return NextResponse.json({ error: { message: 'Refund does not match.' } }, { status: 400 });
+  }
+
+  if (event.event === 'refund.created') {
+    await serviceClient
+      .from('refunds')
+      .update({
+        razorpay_refund_id: refundRow.razorpay_refund_id ?? refundEntity.id,
+        provider_status: refundEntity.status,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', refundRow.id);
+
+    await finish('processed', {
+      orderId: refundRow.order_id,
+      paymentId: refundEntity.payment_id,
+      refundId: refundEntity.id,
+    });
+    return NextResponse.json({ received: true });
+  }
+
+  // Out-of-order conflict guard: never regress a processed refund.
+  if (refundRow.status === 'processed' && expectedFinalStatus === 'failed') {
+    await serviceClient.rpc('flag_refund_reconciliation', {
+      p_refund_id: refundRow.id,
+      p_reconciliation_status: 'needs_reconciliation',
+      p_reason: 'Conflicting refund.failed webhook received after refund was processed.',
+      p_provider_status: refundEntity.status,
+      p_razorpay_refund_id: refundEntity.id,
+    });
+    await finish('processed', {
+      orderId: refundRow.order_id,
+      paymentId: refundEntity.payment_id,
+      refundId: refundEntity.id,
+    });
+    return NextResponse.json({ received: true, flagged: true });
   }
 
   const { error: rpcError } = await serviceClient.rpc('finalize_refund', {
     p_refund_id: refundRow.id,
-    p_status: event.event === 'refund.processed' ? 'processed' : 'failed',
+    p_status: expectedFinalStatus,
     p_razorpay_refund_id: refundEntity.id,
-    p_error_message: event.event === 'refund.failed' ? 'Reported failed by Razorpay webhook.' : null,
+    p_error_message: expectedFinalStatus === 'failed' ? 'Reported failed by Razorpay webhook.' : null,
   });
 
   if (rpcError) {
+    await finish('failed', {
+      lastError: 'finalize_refund_failed',
+      orderId: refundRow.order_id,
+      paymentId: refundEntity.payment_id,
+      refundId: refundEntity.id,
+    });
     return NextResponse.json({ error: { message: 'Failed to reconcile refund.' } }, { status: 500 });
   }
 
+  await serviceClient
+    .from('refunds')
+    .update({
+      provider_status: refundEntity.status,
+      reconciliation_status: 'resolved',
+      last_reconciled_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', refundRow.id);
+
+  await finish('processed', {
+    orderId: refundRow.order_id,
+    paymentId: refundEntity.payment_id,
+    refundId: refundEntity.id,
+  });
+  return NextResponse.json({ received: true });
+}
+
+async function handleDisputeEvent(
+  serviceClient: ReturnType<typeof createServiceClient>,
+  event: RazorpayWebhookPayload,
+  eventId: string,
+  finish: FinishFn
+): Promise<NextResponse> {
+  const disputeEntity = event.payload.dispute?.entity;
+  if (!disputeEntity) {
+    await finish('ignored', { lastError: 'missing_dispute_entity' });
+    return NextResponse.json({ received: true });
+  }
+
+  const { data: result, error: rpcError } = await serviceClient.rpc('upsert_payment_dispute', {
+    p_razorpay_dispute_id: disputeEntity.id,
+    p_razorpay_payment_id: disputeEntity.payment_id,
+    p_event_type: event.event,
+    p_provider_event_id: eventId,
+    p_amount_paise: Number(disputeEntity.amount),
+    p_currency: disputeEntity.currency ?? 'INR',
+    p_phase: disputeEntity.phase ?? null,
+    p_reason_code: disputeEntity.reason_code ?? null,
+    p_respond_by: parseRespondBy(disputeEntity.respond_by),
+  });
+
+  if (rpcError) {
+    logPaymentEvent('error', 'webhook_dispute_upsert_failed', {
+      eventType: event.event,
+      disputeRef: shortRef(disputeEntity.id),
+      code: rpcError.code ?? null,
+    });
+    await finish('failed', {
+      lastError: 'dispute_upsert_failed',
+      paymentId: disputeEntity.payment_id,
+      disputeId: disputeEntity.id,
+    });
+    return NextResponse.json({ error: { message: 'Failed to record dispute event.' } }, { status: 500 });
+  }
+
+  logPaymentEvent('info', 'webhook_dispute_recorded', {
+    eventType: event.event,
+    disputeRef: shortRef(disputeEntity.id),
+    orderId: result?.order_id ?? null,
+    status: result?.status ?? null,
+    amountMismatch: Boolean(result?.amount_mismatch),
+  });
+
+  await finish('processed', {
+    orderId: result?.order_id ?? null,
+    paymentId: disputeEntity.payment_id,
+    disputeId: disputeEntity.id,
+  });
   return NextResponse.json({ received: true });
 }

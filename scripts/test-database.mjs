@@ -25,4 +25,6 @@ for(const file of readdirSync(new URL('migrations/',root)).sort()) {
 }
 try {await pg.exec(readFileSync(new URL('tests/launch_hardening.sql',root),'utf8')); console.log('PASS SQL fixture tests');}
 catch(e){console.error('FIXTURE FAILED',e.message,e.code,e.where);process.exit(2);}
+try {await pg.exec(readFileSync(new URL('tests/payment_reliability.sql',root),'utf8')); console.log('PASS payment reliability SQL tests');}
+catch(e){console.error('PAYMENT RELIABILITY TEST FAILED',e.message,e.code,e.where);process.exit(3);}
 await pg.close();

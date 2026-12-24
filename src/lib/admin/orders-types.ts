@@ -8,7 +8,16 @@
    into the client build and it fails.
    ============================================ */
 
-import type { OrderStatus, PaymentStatus, PaymentProvider, OrderHistoryActorType } from '@/types/database';
+import type {
+  DisputeStatus,
+  OrderHistoryActorType,
+  OrderStatus,
+  PaymentAttemptStatus,
+  PaymentProvider,
+  PaymentStatus,
+  RefundReconciliationStatus,
+  RefundSource,
+} from '@/types/database';
 
 export const ORDER_STATUS_OPTIONS: { value: OrderStatus; label: string }[] = [
   { value: 'pending', label: 'Pending' },
@@ -74,8 +83,49 @@ export interface RefundRecord {
   reason: string | null;
   razorpayRefundId: string | null;
   errorMessage: string | null;
+  reconciliationStatus: RefundReconciliationStatus;
+  source: RefundSource;
+  providerStatus: string | null;
   createdAt: string;
   processedAt: string | null;
+}
+
+export interface PaymentAttemptRecord {
+  id: string;
+  razorpayPaymentId: string;
+  razorpayOrderId: string | null;
+  status: PaymentAttemptStatus;
+  amountPaise: number;
+  currency: string;
+  paymentMethod: string | null;
+  errorCode: string | null;
+  errorReason: string | null;
+  source: 'verify' | 'webhook' | 'system';
+  lastEventAt: string;
+}
+
+export interface PaymentDisputeRecord {
+  id: string;
+  razorpayDisputeId: string;
+  razorpayPaymentId: string;
+  status: DisputeStatus;
+  phase: string | null;
+  reasonCode: string | null;
+  amountPaise: number;
+  currency: string;
+  respondBy: string | null;
+  amountMismatch: boolean;
+  discrepancyNote: string | null;
+  lastProviderEvent: string | null;
+  updatedAt: string;
+  events: {
+    id: string;
+    eventType: string;
+    previousStatus: string | null;
+    newStatus: string;
+    summary: string | null;
+    createdAt: string;
+  }[];
 }
 
 export interface OrderDetail {
@@ -86,6 +136,8 @@ export interface OrderDetail {
   paymentProvider: PaymentProvider;
   paymentProviderRef: string | null;
   razorpayPaymentId: string | null;
+  needsStockReview: boolean;
+  paymentCreationClaimedAt: string | null;
   subtotal: number;
   discount: number;
   shippingFee: number;
@@ -115,6 +167,8 @@ export interface OrderDetail {
     unitPrice: number;
   }[];
   refunds: RefundRecord[];
+  paymentAttempts: PaymentAttemptRecord[];
+  disputes: PaymentDisputeRecord[];
   /** total - sum(processed/processing refund amounts). 0 when there's
    *  nothing left to refund. */
   refundableAmount: number;
@@ -138,10 +192,12 @@ const EVENT_TYPE_LABELS: Record<string, string> = {
   razorpay_order_created: 'Payment initiated',
   payment_authorized: 'Payment authorized',
   payment_successful: 'Payment successful',
-  payment_failed: 'Payment failed',
+  payment_failed: 'Payment attempt failed',
   payment_retried: 'Payment retried',
   payment_refunded: 'Payment refunded',
   payment_after_cancel: 'Payment received after cancellation',
+  refund_external_detected: 'External refund detected',
+  payment_dispute: 'Payment dispute update',
 };
 
 const ACTOR_TYPE_FALLBACK_LABEL: Record<OrderHistoryActorType, string> = {

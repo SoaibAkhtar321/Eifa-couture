@@ -5,9 +5,10 @@ import { useState } from 'react';
 import { CANCEL_REASONS } from '@/lib/order-policy';
 
 export type CancelOutcome = {
-  /** 'not_required' = unpaid order, 'initiated' = refund sent to Razorpay,
+  /** 'not_required' = unpaid order, 'initiated' = refund processed,
+   *  'processing' = awaiting provider confirmation,
    *  'pending_manual' = cancelled but the refund needs the store's help. */
-  refund: 'not_required' | 'initiated' | 'pending_manual';
+  refund: 'not_required' | 'initiated' | 'processing' | 'pending_manual';
 };
 
 interface CancelOrderButtonProps {

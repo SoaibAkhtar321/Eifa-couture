@@ -18,7 +18,7 @@ const contentSecurityPolicy = [
   "default-src 'self'",
   "base-uri 'self'",
   "object-src 'none'",
-  "frame-ancestors 'self'",
+  isDev ? "frame-ancestors 'self' https://*.google.com https://*.run.app" : "frame-ancestors 'self'",
   `img-src 'self' data: blob: https://images.unsplash.com https://images.pexels.com https://cdn.shopify.com https://cdn.razorpay.com https://${supabaseHostname}`,
   `media-src 'self' https://${supabaseHostname}`,
   `connect-src 'self' https://${supabaseHostname} wss://${supabaseHostname} https://api.razorpay.com https://lumberjack.razorpay.com https://challenges.cloudflare.com`,
@@ -32,7 +32,7 @@ const contentSecurityPolicy = [
 
 const securityHeaders = [
   { key: 'Content-Security-Policy', value: contentSecurityPolicy },
-  { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+  ...(isDev ? [] : [{ key: 'X-Frame-Options', value: 'SAMEORIGIN' }]),
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), interest-cohort=()' },
@@ -40,6 +40,7 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  output: 'standalone',
   allowedDevOrigins: ['192.168.1.36'],
 
   async headers() {

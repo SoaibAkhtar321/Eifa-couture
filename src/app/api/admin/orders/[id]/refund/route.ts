@@ -2,58 +2,30 @@ import { readBoundedJson } from '@/lib/request-body';
 /* ============================================
    EIFA COUTURE — Admin Refund Route
    ============================================
-   Issues a full or partial refund for a paid Razorpay order. This is
-   the first /api/admin/* route in the codebase — `requireAdmin()`
-   (lib/admin/auth.ts) isn't usable here since it calls `redirect()`,
-   which only works from Server Components/Actions, so this route
-   does its own session + role check and returns JSON 401/403 instead.
-
-   Flow (see migration 0017 for the full reasoning):
-     1. Confirm caller is an authenticated admin/superadmin.
-     2. Look up the order with the SERVICE-ROLE client — this route
-        needs razorpay_payment_id and payment_status regardless of
-        which admin is looking, and the actual authorization gate is
-        the role check above, not RLS.
-     3. Call `initiate_refund` (service-role RPC). This locks the
-        order row and validates paid/not-exceeding-captured/no
-        duplicate — see the migration for why this must happen BEFORE
-        the Razorpay call, and why the lock makes concurrent refund
-        clicks safe.
-     4. Call Razorpay's refund API directly (lib/razorpay.ts,
-        createRazorpayRefund) with an idempotency key.
-     5. Call `finalize_refund` to record the outcome — 'processed' on
-        Razorpay success, 'failed' (with the error message) if the
-        Razorpay call throws. Either way the refund row is left in a
-        terminal state, never stuck 'processing' from this route's
-        point of view.
-
-   A failure between steps 3 and 5 (e.g. the server crashes right
-   after Razorpay confirms the refund but before finalize_refund
-   runs) would leave a 'processing' row with money already refunded
-   on Razorpay's side. That gap is deliberately not covered by a
-   webhook in this phase (Razorpay's `refund.processed` webhook event
-   would close it, but wiring a new webhook event into
-   /api/webhooks/razorpay is left for a follow-up — see the testing
-   checklist) — reconciling any such row is a manual, rare-case admin
-   task: check Razorpay's dashboard for the payment's refund history
-   and update the `refunds` row directly.
+   Issues a full or partial refund for a paid Razorpay order.
+   Flow: admin auth -> initiate_refund (order row lock) ->
+   Razorpay REST API (X-Refund-Idempotency) -> recordRefundResult or
+   definite failure finalize / ambiguous reconciliation flag.
    ============================================ */
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 
+import { logAdminAction } from '@/lib/admin/audit-log';
+import { logPaymentEvent, shortRef } from '@/lib/payment-log';
 import { rateLimit, rateLimitResponseHeaders, RATE_LIMITS } from '@/lib/rate-limit';
+import { createRazorpayRefund, RazorpayRefundError } from '@/lib/razorpay';
 import { recordRefundResult } from '@/lib/refund-result';
-import { createRazorpayRefund } from '@/lib/razorpay';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
-import { logAdminAction } from '@/lib/admin/audit-log';
 import type { UserRole } from '@/types/database';
 
 const bodySchema = z.object({
-  // Rupees, matching orders.total's unit. Omit for a full refund of
-  // whatever remains refundable.
-  amount: z.number().positive().max(99999999).refine(v => Math.abs(v * 100 - Math.round(v * 100)) < 0.00001),
+  amount: z
+    .number()
+    .positive()
+    .max(99999999)
+    .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 0.00001),
   requestId: z.string().uuid(),
   reason: z.string().trim().max(500).optional(),
 });
@@ -69,6 +41,14 @@ const ERROR_RESPONSES: Record<string, { status: number; message: string }> = {
   order_not_paid: { status: 409, message: 'Only paid orders can be refunded.' },
   invalid_refund_amount: { status: 400, message: 'Refund amount must be greater than zero.' },
   order_already_refunded: { status: 409, message: 'This order has already been fully refunded.' },
+  refund_already_processing: {
+    status: 409,
+    message: 'Another refund is already in progress for this order. Wait for it to reconcile before issuing a new one.',
+  },
+  refund_intent_conflict: {
+    status: 409,
+    message: 'This refund request ID was already used with different details. Refresh the page and try again.',
+  },
   refund_exceeds_captured_amount: {
     status: 400,
     message: 'Refund amount exceeds the amount still available to refund on this order.',
@@ -90,9 +70,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     return NextResponse.json({ error: { message: 'Invalid order id.' } }, { status: 400 });
   }
 
-  // ---- Auth: session-scoped client confirms who's calling ----
   const supabase = await createClient();
-
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -110,7 +88,6 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     .single();
 
   const role = (profile as { role: UserRole } | null)?.role;
-
   if (profileError || !profile || (role !== 'admin' && role !== 'superadmin')) {
     return NextResponse.json({ error: { message: 'Admin access required.' } }, { status: 403 });
   }
@@ -130,11 +107,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     return NextResponse.json({ error: { message: 'Invalid request body.' } }, { status: 400 });
   }
 
-  const { reason } = parsed.data;
-
-  // ---- Service-role client for everything from here: refund writes
-  // have no client-writable RLS policy by design (see migration 0017
-  // — same trust boundary as mark_order_paid). ----
+  const { reason, amount, requestId: idempotencyKey } = parsed.data;
   const serviceClient = createServiceClient();
 
   const { data: order, error: fetchError } = await serviceClient
@@ -154,16 +127,6 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     return NextResponse.json({ error: { message: 'Order not found.' } }, { status: 404 });
   }
 
-  // Default to a full refund of whatever's left refundable when no
-  // amount is given. initiate_refund computes and enforces the exact
-  // refundable ceiling from the `refunds` table itself (accounting
-  // for any prior partial refunds), so passing the order's face
-  // total here for "full refund" is safe — the RPC will clamp/reject
-  // rather than trust this figure blindly.
-  const amount = parsed.data.amount;
-
-  const idempotencyKey = parsed.data.requestId;
-
   const { data: initiated, error: initiateError } = await serviceClient.rpc('initiate_refund', {
     p_order_id: orderId,
     p_amount: amount,
@@ -177,16 +140,19 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     return NextResponse.json({ error: { message: mapped.message } }, { status: mapped.status });
   }
 
-  if (initiated.duplicate) return NextResponse.json({ refundId: initiated.refund_id, status: initiated.status });
+  if (initiated.duplicate) {
+    return NextResponse.json({ refundId: initiated.refund_id, status: initiated.status, duplicate: true });
+  }
 
   const refundId = (initiated as { refund_id: string }).refund_id;
   const razorpayPaymentId = (initiated as { razorpay_payment_id: string }).razorpay_payment_id;
+  const amountInPaise = Math.round(amount * 100);
 
   let razorpayResult;
   try {
     razorpayResult = await createRazorpayRefund({
       razorpayPaymentId,
-      amountInPaise: Math.round(amount * 100),
+      amountInPaise,
       idempotencyKey,
       notes: {
         internal_order_id: order.id,
@@ -194,24 +160,65 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         refund_id: refundId,
       },
     });
-  } catch {
-    // A network failure does not prove no money moved. Keep the
-    // processing row reserved for webhook/manual reconciliation.
-    return NextResponse.json({ error: { message: 'Refund outcome is unknown. Check the refund record before retrying.' } }, { status: 503 });
+  } catch (err) {
+    if (err instanceof RazorpayRefundError && err.kind === 'definite_failure') {
+      await serviceClient.rpc('finalize_refund', {
+        p_refund_id: refundId,
+        p_status: 'failed',
+        p_razorpay_refund_id: null,
+        p_error_message: err.message.slice(0, 240),
+      });
+      logPaymentEvent('warn', 'admin_refund_declined', {
+        orderId: order.id,
+        refundId: shortRef(refundId),
+        httpStatus: err.httpStatus,
+        providerCode: err.providerCode,
+      });
+      return NextResponse.json(
+        { error: { message: 'The payment provider rejected the refund. Check the amount and payment status before retrying.' } },
+        { status: 400 }
+      );
+    }
+
+    // Conflict (409) or ambiguous timeout/5xx: keep processing and flag for reconciliation.
+    await serviceClient.rpc('flag_refund_reconciliation', {
+      p_refund_id: refundId,
+      p_reconciliation_status: 'needs_reconciliation',
+      p_reason:
+        err instanceof RazorpayRefundError && err.kind === 'conflict'
+          ? 'Concurrent refund conflict reported by payment provider.'
+          : 'Refund outcome is unknown after gateway error or timeout.',
+    });
+    logPaymentEvent('error', 'admin_refund_ambiguous', {
+      orderId: order.id,
+      refundId: shortRef(refundId),
+      errorKind: err instanceof RazorpayRefundError ? err.kind : 'unknown',
+    });
+    return NextResponse.json(
+      { error: { message: 'Refund outcome is unknown. Do not start a new refund — verify in Razorpay before retrying.' } },
+      { status: 503 }
+    );
   }
 
   let recorded;
   try {
-    recorded = await recordRefundResult(serviceClient, refundId, Math.round(amount * 100), razorpayResult);
+    recorded = await recordRefundResult(serviceClient, refundId, amountInPaise, razorpayResult);
   } catch {
-    return NextResponse.json({ error: { message: 'Refund requires reconciliation. Do not retry as a new refund.' } }, { status: 503 });
+    return NextResponse.json(
+      { error: { message: 'Refund requires reconciliation. Do not retry as a new refund.' } },
+      { status: 503 }
+    );
   }
-  if (recorded.status !== 'processed') {
-    return NextResponse.json({ refundId, status: recorded.status });
-  }
-  const finalized = recorded.data;
 
-  const result = finalized as {
+  if (recorded.status !== 'processed') {
+    return NextResponse.json({
+      refundId,
+      razorpayRefundId: razorpayResult.razorpayRefundId,
+      status: recorded.status,
+    });
+  }
+
+  const result = recorded.data as {
     order_id: string;
     order_number: string;
     payment_status: string;
@@ -238,6 +245,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     orderId: result.order_id,
     orderNumber: result.order_number,
     amount,
+    status: 'processed',
     paymentStatus: result.payment_status,
     totalRefunded: result.total_refunded,
   });

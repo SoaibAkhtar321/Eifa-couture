@@ -153,6 +153,7 @@ function ScopedOrderConfirmation({ orderId }: { orderId: string }) {
 
   const [retryPhase, setRetryPhase] = useState<RetryPhase>('idle');
   const [retryError, setRetryError] = useState<string | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   const loadOrder = useCallback(async () => {
     if (!user || !orderId) return null;
@@ -162,6 +163,17 @@ function ScopedOrderConfirmation({ orderId }: { orderId: string }) {
     if (data) setOrder(data);
     return data;
   }, [user, orderId]);
+
+  const handleManualRefresh = useCallback(async () => {
+    if (!user || !orderId || isRefreshing) return;
+    setIsRefreshing(true);
+    setRetryError(null);
+    const data = await loadOrder();
+    if (!data) {
+      setRetryError('Could not refresh order status right now. Please try again.');
+    }
+    setIsRefreshing(false);
+  }, [user, orderId, isRefreshing, loadOrder]);
 
   useEffect(() => {
     if (isAuthLoading || !user || !orderId) return;
@@ -402,9 +414,13 @@ function ScopedOrderConfirmation({ orderId }: { orderId: string }) {
                     <p className="mx-auto mt-4 max-w-md text-sm leading-7 text-ink-muted sm:text-base">
                       {order.status === 'cancelled'
                         ? paymentState === 'successful'
-                          ? 'Your refund is being processed to the original payment method.'
-                          : 'Your refund has been issued to the original payment method. It usually reflects in 5–7 business days.'
-                        : 'Your payment was successful and your order has been placed. Follow every step — from packing to delivery — on your order tracking page.'}
+                          ? order.hasFailedRefund
+                            ? 'This order was cancelled and your refund needs manual attention from our team. Please contact support with your order number.'
+                            : order.hasProcessingRefund
+                              ? 'This order was cancelled. Your refund has been submitted and is awaiting confirmation from the payment provider.'
+                              : 'This order was cancelled. Our team is reviewing the payment to complete your refund.'
+                          : 'Your refund has been verified and issued to the original payment method. It usually reflects in 5–7 business days.'
+                        : 'Your payment was verified and your order has been placed. Follow every step — from packing to delivery — on your order tracking page.'}
                     </p>
 
                     {formatDeliveryPromise(order.status, order.estimatedDeliveryDate) && (
@@ -482,6 +498,17 @@ function ScopedOrderConfirmation({ orderId }: { orderId: string }) {
                         Continue Shopping
                       </Link>
 
+                      {order.status === 'cancelled' && paymentState === 'successful' && (
+                        <button
+                          type="button"
+                          onClick={handleManualRefresh}
+                          disabled={isRefreshing}
+                          className="btn-luxury btn-luxury-secondary text-center disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          {isRefreshing ? 'Refreshing…' : 'Refresh Refund Status'}
+                        </button>
+                      )}
+
                       <Link href={ordersHref} className="btn-luxury btn-luxury-secondary text-center">
                         View My Orders
                       </Link>
@@ -530,6 +557,15 @@ function ScopedOrderConfirmation({ orderId }: { orderId: string }) {
                       {order.paymentProvider === 'razorpay' &&
                         order.status !== 'cancelled' &&
                         retryButton}
+
+                      <button
+                        type="button"
+                        onClick={handleManualRefresh}
+                        disabled={isRefreshing}
+                        className="btn-luxury btn-luxury-secondary text-center disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {isRefreshing ? 'Refreshing…' : 'Refresh Status'}
+                      </button>
 
                       <Link href={ordersHref} className="btn-luxury btn-luxury-secondary text-center">
                         View My Orders
