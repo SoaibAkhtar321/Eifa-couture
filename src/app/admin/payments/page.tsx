@@ -1,5 +1,6 @@
 import Link from 'next/link';
 
+import PaymentSyncButton from '@/components/admin/orders/PaymentSyncButton';
 import { requireAdmin } from '@/lib/admin/auth';
 import { getPaymentReconciliationReport } from '@/lib/payment-reconciliation';
 import { formatDate, formatPrice } from '@/lib/utils';
@@ -132,6 +133,8 @@ export default async function AdminPaymentsPage() {
         )}
       </section>
 
+      <PaymentSyncButton />
+
       {/* Unresolved & External Refunds */}
       <section className="rounded-lg border border-charcoal/10 bg-ivory p-5">
         <h2 className="font-heading text-xl text-maroon mb-3">Unresolved &amp; External Refunds</h2>
@@ -164,7 +167,12 @@ export default async function AdminPaymentsPage() {
                     <td className="py-3 pr-3 text-amber-900">
                       {r.reconciliation_status.replace(/_/g, ' ')}
                     </td>
-                    <td className="py-3 text-xs text-ink-muted">{r.error_message ?? '—'}</td>
+                    <td className="py-3 text-xs text-ink-muted">
+                      {r.error_message ?? '—'}
+                      {r.status === 'processing' && !r.razorpay_refund_id && (
+                        <PaymentSyncButton refundId={r.id} />
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>

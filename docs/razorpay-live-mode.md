@@ -26,13 +26,13 @@ Test keys start `rzp_test_`, live keys `rzp_live_`. Key id and key secret must c
 Account & Settings -> Webhooks -> Add New Webhook.
 - URL: `https://eifacouture.com/api/webhooks/razorpay`
 - Secret: choose a long random value; put the same value in Vercel as `RAZORPAY_WEBHOOK_SECRET` (Production).
-- Events (exactly what the code handles): `payment.authorized`, `payment.captured`, `payment.failed`, `refund.processed`, `refund.failed`.
+- Events (all that the code handles): `payment.authorized`, `payment.captured`, `payment.failed`, `order.paid`, `refund.created`, `refund.processed`, `refund.failed`, `payment.dispute.created`, `payment.dispute.under_review`, `payment.dispute.action_required`, `payment.dispute.won`, `payment.dispute.lost`, `payment.dispute.closed`.
 - Settings -> Payment Capture: automatic. Otherwise payments authorize but never settle.
 
 ## 4. Code path verified by reading the code
 - Create order: `/api/payments/razorpay/create-order`, owner-checked, amount from the DB total, idempotent replay, blocked for paid or deliberately cancelled orders. Rate limit now uses `razorpayCreateOrder` (it was using the stricter login limit).
 - Verify: `/api/payments/razorpay/verify`, owner-checked, order id must match, HMAC check (timing-safe), then idempotent `mark_order_paid`.
-- Webhook: raw-body HMAC check, fails closed if the secret is missing, unknown orders acknowledged, settlement idempotent, refund events reconciled.
+- Webhook: raw-body HMAC check, fails closed if the secret is missing, unknown orders retried, then acknowledged with an admin alert, settlement idempotent, refund events reconciled.
 - Guest and signed-in users share this path (guests have an anonymous session that owns the order).
 - Test and live behave the same; only the keys differ.
 Not exercised against live Razorpay: that is what step 5 is for.
@@ -55,3 +55,11 @@ Rotate (Razorpay -> API Keys -> Regenerate) any key that was ever committed, pas
 - Returns stuck in requested, approved or received for more than a few days (/admin/returns).
 - Orders flagged needs-stock-review.
 - Resend dashboard: bounced or failed emails.
+
+## 8. Database and recovery
+- Run migrations `20261224200000` and `20261225010000` BEFORE deploying this code.
+- Hosting is Cloudflare Workers: set the variables as Worker secrets (the Vercel steps above are old).
+- "Check with Razorpay" on /admin/payments recovers missed webhooks and stuck refunds.
+- To run it automatically, set a long random `CRON_SECRET` Worker secret and have any scheduler send
+  `POST /api/internal/reconcile` with header `Authorization: Bearer <CRON_SECRET>` every 10 minutes.
+- Expired reservations are also released by pg_cron if that extension was enabled before the migration ran.

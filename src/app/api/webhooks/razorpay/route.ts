@@ -11,7 +11,7 @@ import { readBoundedText } from '@/lib/request-body';
    ============================================ */
 
 import crypto from 'crypto';
-import { NextResponse, type NextRequest } from 'next/server';
+import { after, NextResponse, type NextRequest } from 'next/server';
 
 import { logPaymentEvent, shortRef } from '@/lib/payment-log';
 import {
@@ -32,6 +32,10 @@ interface ClaimResult {
   attempt_count?: number;
   recovered?: boolean;
 }
+
+// After this many deliveries, stop asking Razorpay to retry something we cannot map
+// (endless non-2xx replies get the whole webhook disabled) and alert admins instead.
+const MAX_UNMATCHED_ATTEMPTS = 5;
 
 const DISPUTE_EVENT_SET = new Set<string>(DISPUTE_WEBHOOK_EVENTS);
 
@@ -162,7 +166,7 @@ export async function POST(request: NextRequest) {
   try {
     let response: NextResponse;
     if (event.event === 'refund.created' || event.event === 'refund.processed' || event.event === 'refund.failed') {
-      response = await handleRefundEvent(serviceClient, event, finish);
+      response = await handleRefundEvent(serviceClient, event, finish, claim.attempt_count ?? 1);
     } else if (DISPUTE_EVENT_SET.has(event.event)) {
       response = await handleDisputeEvent(serviceClient, event, eventId, finish);
     } else if (
@@ -171,7 +175,7 @@ export async function POST(request: NextRequest) {
       event.event === 'order.paid' ||
       event.event === 'payment.failed'
     ) {
-      response = await handlePaymentEvent(serviceClient, event, signatureHeader, finish);
+      response = await handlePaymentEvent(serviceClient, event, signatureHeader, finish, claim.attempt_count ?? 1);
     } else {
       await finish('ignored');
       return NextResponse.json({ received: true, ignored: true });
@@ -204,21 +208,39 @@ type FinishFn = (
   }
 ) => Promise<void>;
 
+async function alertAdmins(
+  serviceClient: ReturnType<typeof createServiceClient>,
+  title: string,
+  message: string,
+  dedupeKey: string
+) {
+  const { error } = await serviceClient.rpc('notify_admins', {
+    p_title: title,
+    p_message: message,
+    p_link: '/admin/payments',
+    p_order_id: null,
+    p_dedupe_key: dedupeKey,
+  });
+  if (error) throw new Error('admin_alert_failed');
+}
+
 async function handlePaymentEvent(
   serviceClient: ReturnType<typeof createServiceClient>,
   event: RazorpayWebhookPayload,
   signatureHeader: string,
-  finish: FinishFn
+  finish: FinishFn,
+  attempt: number
 ): Promise<NextResponse> {
   const paymentEntity = event.payload.payment?.entity;
   const orderEntity = event.payload.order?.entity;
 
-  if (!paymentEntity) {
+  if (!paymentEntity?.order_id) {
+    // Payments without a Razorpay order were not created by this store.
     await finish('ignored', { lastError: 'missing_payment_entity' });
     return NextResponse.json({ received: true });
   }
 
-  const razorpayOrderId = orderEntity?.id ?? paymentEntity.order_id;
+  const razorpayOrderId: string = orderEntity?.id ?? paymentEntity.order_id;
   const razorpayPaymentId = paymentEntity.id;
 
   if (orderEntity && orderEntity.id !== paymentEntity.order_id) {
@@ -243,6 +265,14 @@ async function handlePaymentEvent(
       eventType: event.event,
       providerOrderRef: shortRef(razorpayOrderId),
     });
+    if (attempt >= MAX_UNMATCHED_ATTEMPTS) {
+      await alertAdmins(serviceClient, 'Unmatched Razorpay payment',
+        `Payment ${razorpayPaymentId} has no matching order. Check the Razorpay dashboard.`,
+        `unmatched-payment:${razorpayPaymentId}`);
+      // Stays 'failed' so it remains on the admin report and can be replayed.
+      await finish('failed', { lastError: 'unmatched', paymentId: razorpayPaymentId });
+      return NextResponse.json({ received: true, unmatched: true });
+    }
     await finish('failed', { lastError: 'order_mapping_missing', paymentId: razorpayPaymentId });
     return NextResponse.json({ error: { message: 'Order mapping not available.' } }, { status: 503 });
   }
@@ -327,6 +357,16 @@ async function handlePaymentEvent(
 
     if (rpcError) {
       const isConflict = rpcError.message?.includes('payment_id_conflict');
+      if (isConflict) {
+        const { error: duplicateError } = await serviceClient.rpc('record_duplicate_capture', {
+          p_order_id: order.id,
+          p_razorpay_payment_id: razorpayPaymentId,
+        });
+        if (!duplicateError) {
+          await finish('processed', { orderId: order.id, paymentId: razorpayPaymentId });
+          return NextResponse.json({ received: true, duplicatePayment: true });
+        }
+      }
       logPaymentEvent(isConflict ? 'warn' : 'error', 'webhook_mark_order_paid_failed', {
         orderId: order.id,
         eventType: event.event,
@@ -346,9 +386,10 @@ async function handlePaymentEvent(
     }
 
     if (settled?.cancelled_order_paid) {
-      await refundPaymentOnCancelledOrder({
-        orderId: order.id,
-        orderNumber: settled.order_number,
+      // Refund after replying: Razorpay expects a response within 5 seconds.
+      const orderNumber: string = settled.order_number;
+      after(async () => {
+        await refundPaymentOnCancelledOrder({ orderId: order.id, orderNumber });
       });
     }
 
@@ -399,7 +440,8 @@ async function handlePaymentEvent(
 async function handleRefundEvent(
   serviceClient: ReturnType<typeof createServiceClient>,
   event: RazorpayWebhookPayload,
-  finish: FinishFn
+  finish: FinishFn,
+  attempt: number
 ): Promise<NextResponse> {
   const refundEntity = event.payload.refund?.entity;
 
@@ -465,6 +507,31 @@ async function handleRefundEvent(
     }
 
     if (!extResult?.matched) {
+      const { data: duplicate, error: duplicateError } = await serviceClient.rpc('record_duplicate_refund', {
+        p_razorpay_payment_id: refundEntity.payment_id,
+        p_razorpay_refund_id: refundEntity.id,
+        p_amount_paise: Number(refundEntity.amount),
+        p_status: refundEntity.status,
+      });
+      if (!duplicateError && duplicate?.matched) {
+        await finish('processed', {
+          orderId: duplicate.order_id,
+          paymentId: refundEntity.payment_id,
+          refundId: refundEntity.id,
+        });
+        return NextResponse.json({ received: true, duplicatePayment: true });
+      }
+      if (!duplicateError && attempt >= MAX_UNMATCHED_ATTEMPTS) {
+        await alertAdmins(serviceClient, 'Unmatched Razorpay refund',
+          `Refund ${refundEntity.id} has no matching order. Check the Razorpay dashboard.`,
+          `unmatched-refund:${refundEntity.id}`);
+        await finish('failed', {
+          lastError: 'unmatched',
+          paymentId: refundEntity.payment_id,
+          refundId: refundEntity.id,
+        });
+        return NextResponse.json({ received: true, unmatched: true });
+      }
       logPaymentEvent('warn', 'webhook_external_refund_unmatched_order', {
         refundRef: shortRef(refundEntity.id),
         paymentRef: shortRef(refundEntity.payment_id),
@@ -540,7 +607,7 @@ async function handleRefundEvent(
     return NextResponse.json({ received: true, flagged: true });
   }
 
-  const { error: rpcError } = await serviceClient.rpc('finalize_refund', {
+  const { data: finalized, error: rpcError } = await serviceClient.rpc('finalize_refund', {
     p_refund_id: refundRow.id,
     p_status: expectedFinalStatus,
     p_razorpay_refund_id: refundEntity.id,
@@ -557,15 +624,20 @@ async function handleRefundEvent(
     return NextResponse.json({ error: { message: 'Failed to reconcile refund.' } }, { status: 500 });
   }
 
-  await serviceClient
-    .from('refunds')
-    .update({
-      provider_status: refundEntity.status,
-      reconciliation_status: 'resolved',
-      last_reconciled_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', refundRow.id);
+  // Clear only an "uncertain outcome" flag, and only when this event settled the refund.
+  // External-refund and reversal warnings stay until an admin has looked.
+  if (finalized && !finalized.already_processed && !finalized.reversed) {
+    await serviceClient
+      .from('refunds')
+      .update({
+        provider_status: refundEntity.status,
+        reconciliation_status: 'resolved',
+        last_reconciled_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', refundRow.id)
+      .eq('reconciliation_status', 'needs_reconciliation');
+  }
 
   await finish('processed', {
     orderId: refundRow.order_id,

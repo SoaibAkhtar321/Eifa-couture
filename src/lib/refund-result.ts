@@ -63,15 +63,18 @@ export async function recordRefundResult(
     throw new Error('Refund requires reconciliation.');
   }
 
-  await service
-    .from('refunds')
-    .update({
-      provider_status: result.status,
-      reconciliation_status: 'resolved',
-      last_reconciled_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', refundId);
+  if (!data.already_processed && !data.reversed) {
+    await service
+      .from('refunds')
+      .update({
+        provider_status: result.status,
+        reconciliation_status: 'resolved',
+        last_reconciled_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', refundId)
+      .eq('reconciliation_status', 'needs_reconciliation');
+  }
 
   return { status: data.status as 'processed' | 'failed', data };
 }

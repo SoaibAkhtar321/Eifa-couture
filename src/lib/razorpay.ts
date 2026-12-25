@@ -50,6 +50,11 @@ export const SUPPORTED_WEBHOOK_EVENTS = [
   ...DISPUTE_WEBHOOK_EVENTS,
 ] as const;
 
+// Razorpay sends `notes: []` when a resource has no notes.
+const NotesSchema = z
+  .preprocess((v) => (Array.isArray(v) || v === null ? {} : v), z.record(z.string(), z.unknown()))
+  .optional();
+
 export const RazorpayWebhookSchema = z.object({
   event: z.string().min(1).max(100),
   created_at: z.number().int().optional(),
@@ -60,16 +65,16 @@ export const RazorpayWebhookSchema = z.object({
           entity: z
             .object({
               id: z.string().min(1).max(128),
-              order_id: z.string().min(1).max(128),
+              order_id: z.string().min(1).max(128).nullable(),
               status: z.string().min(1).max(64),
               amount: z.number().int().nonnegative(),
               currency: z.string().min(1).max(10),
-              notes: z.record(z.string(), z.unknown()).optional(),
-              method: z.string().max(40).optional(),
+              notes: NotesSchema,
+              method: z.string().max(40).nullable().optional(),
               card: z.object({ type: z.string().max(40).optional() }).nullable().optional(),
               error_code: z.string().max(80).nullable().optional(),
               error_reason: z.string().max(120).nullable().optional(),
-              error_description: z.string().max(300).nullable().optional(),
+              error_description: z.string().max(2000).nullable().optional(),
             })
             .optional(),
         })
@@ -95,7 +100,7 @@ export const RazorpayWebhookSchema = z.object({
               payment_id: z.string().min(1).max(128),
               amount: z.number().int().positive(),
               currency: z.string().min(1).max(10).optional(),
-              notes: z.record(z.string(), z.unknown()).optional(),
+              notes: NotesSchema,
               status: z.string().min(1).max(64),
             })
             .optional(),
@@ -168,7 +173,7 @@ export function isValidRefundIdempotencyKey(key: string): boolean {
 }
 
 export function normalizeRazorpayMethod(entity: {
-  method?: string;
+  method?: string | null;
   card?: { type?: string } | null;
 }): string | null {
   const method = entity.method?.toLowerCase();

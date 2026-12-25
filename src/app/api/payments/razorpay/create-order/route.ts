@@ -166,10 +166,12 @@ export async function POST(request: NextRequest) {
   }
 
   // Atomically claim the order before contacting the external service.
-  // Never clear a claim on ambiguous failures: the provider might have
-  // created an order even when the HTTP response was lost.
+  // A claim older than STUCK_CLAIM_MS with no linked reference may be taken
+  // over: an unlinked Razorpay order never reached a browser, so it is unpayable.
   const service = createServiceClient();
-  const { data: claimed, error: claimError } = await service
+  const previousClaim = order.payment_creation_claimed_at;
+  if (previousClaim && claimAgeMs < STUCK_CLAIM_MS) return pending();
+  const claim = service
     .from('orders')
     .update({ payment_creation_claimed_at: new Date().toISOString() })
     .eq('id', order.id)
@@ -177,8 +179,12 @@ export async function POST(request: NextRequest) {
     .eq('status', order.status)
     .eq('payment_status', order.payment_status)
     .is('stock_settled_at', null)
-    .is('payment_provider_ref', null)
-    .is('payment_creation_claimed_at', null)
+    .is('payment_provider_ref', null);
+  const { data: claimed, error: claimError } = await (
+    previousClaim
+      ? claim.eq('payment_creation_claimed_at', previousClaim)
+      : claim.is('payment_creation_claimed_at', null)
+  )
     .select('id')
     .maybeSingle();
 

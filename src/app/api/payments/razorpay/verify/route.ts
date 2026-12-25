@@ -199,6 +199,10 @@ export async function POST(request: NextRequest) {
       code: rpcError.code ?? null,
     });
     if (isConflict) {
+      await serviceClient.rpc('record_duplicate_capture', {
+        p_order_id: orderId,
+        p_razorpay_payment_id: razorpay_payment_id,
+      });
       return NextResponse.json(
         { error: { message: 'This order is already linked to a different confirmed payment. Please contact support.' } },
         { status: 409 }
